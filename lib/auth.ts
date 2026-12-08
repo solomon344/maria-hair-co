@@ -2,13 +2,15 @@ import NextAuth from "next-auth"
 import { PrismaAdapter } from "@auth/prisma-adapter"
 import { prisma } from "@/lib/prisma"
 import Nodemailer from "next-auth/providers/nodemailer"
+import { smtpServer, systemFrom } from "@/lib/mail"
+import { isAdminEmail } from "@/lib/admin"
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
   adapter: PrismaAdapter(prisma),
   providers: [
     Nodemailer({
-      server: process.env.EMAIL_SERVER,
-      from: process.env.EMAIL_FROM,
+      server: smtpServer,
+      from: systemFrom,
     }),
     // OAuth providers will be added here soon
   ],
@@ -30,6 +32,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         session.user.email = (await muser)?.email || null
         session.user.image = (await muser)?.image || null
         session.user.phone = (await muser)?.phone || null
+        session.user.isAdmin = isAdminEmail(session.user.email)
       }
       return session
     },

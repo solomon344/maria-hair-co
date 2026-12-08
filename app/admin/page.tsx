@@ -68,7 +68,8 @@ export default function AdminPage() {
   const [selectedCategoryFile, setSelectedCategoryFile] = useState<File | null>(null);
   const [catImageUrlInput, setCatImageUrlInput] = useState("");
 
-  const isAdmin = session?.user?.email === process.env.NEXT_PUBLIC_ADMIN_EMAIL;
+  // Worked out on the server (lib/auth.ts); app/admin/layout.tsx also blocks non-admins.
+  const isAdmin = !!session?.user?.isAdmin;
 
   useEffect(() => {
     if (status === "unauthenticated") {

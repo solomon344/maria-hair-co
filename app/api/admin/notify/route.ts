@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
+import { isAdminEmail } from "@/lib/admin";
 import { prisma } from "@/lib/prisma";
 
 // Maps the notification type sent by the client to the User preference column.
@@ -14,7 +15,7 @@ type NotifyType = keyof typeof PREFERENCE_FIELD;
 export async function POST(request: Request) {
   try {
     const session = await auth();
-    if (!session?.user?.id || session.user.email !== process.env.NEXT_PUBLIC_ADMIN_EMAIL) {
+    if (!session?.user?.id || !isAdminEmail(session.user.email)) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 

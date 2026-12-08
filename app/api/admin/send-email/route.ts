@@ -1,13 +1,15 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
+import { isAdminEmail } from "@/lib/admin";
 import { prisma } from "@/lib/prisma";
+import { adminFrom, smtpServer } from "@/lib/mail";
 // @ts-ignore
 import nodemailer from "nodemailer";
 
 export async function POST(request: Request) {
   try {
     const session = await auth();
-    if (!session?.user?.id || session.user.email !== process.env.NEXT_PUBLIC_ADMIN_EMAIL) {
+    if (!session?.user?.id || !isAdminEmail(session.user.email)) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
@@ -41,15 +43,12 @@ export async function POST(request: Request) {
   
   
 
-    const transporter = nodemailer.createTransport({
-      host: "smtp.gmail.com",
-      port: 587,
-      secure: false,
-      auth: {
-        user: process.env.EMAIL_FROM,
-        pass: process.env.EMAIL_PASSWORD,
-      },
-    });
+    // Admin emails go out as ADMIN_EMAIL_FROM over the shared SMTP login.
+    // See lib/mail.ts.
+    if (!smtpServer || !adminFrom) {
+      return NextResponse.json({ error: "Email sending is not configured" }, { status: 500 });
+    }
+    const transporter = nodemailer.createTransport(smtpServer);
 
     const createEmailHtml = (content: string, userName?: string) => {
       const greeting = userName ? `Dear ${userName},` : "Hello,";
@@ -97,7 +96,7 @@ export async function POST(request: Request) {
             <div class="greeting">${greeting}</div>
             <div class="body-text">${content}</div>
             <div style="text-align: center; margin-top: 30px;">
-                <a href="${process.env.NEXT_PUBLIC_BASE_URL || 'https://marieahairco.com'}" class="cta">Shop Now</a>
+                <a href="${process.env.NEXT_PUBLIC_BASE_URL || 'https://mariahairco.com'}" class="cta">Shop Now</a>
             </div>
         </div>
         <div class="footer">
@@ -199,7 +198,7 @@ export async function POST(request: Request) {
             <div class="body-text">${content}</div>
             ${productsSection}
             <div style="text-align: center; margin-top: 30px;">
-                <a href="${process.env.NEXT_PUBLIC_BASE_URL || 'https://marieahairco.com'}" class="cta">Shop Now</a>
+                <a href="${process.env.NEXT_PUBLIC_BASE_URL || 'https://mariahairco.com'}" class="cta">Shop Now</a>
             </div>
         </div>
         <div class="footer">
@@ -229,7 +228,7 @@ export async function POST(request: Request) {
           : createEmailHtml(personalizedMessage, userName || undefined);
 
       await transporter.sendMail({
-        from: `"Mariéa Hair Co." <${process.env.EMAIL_FROM}>`,
+        from: `"Mariéa Hair Co." <${adminFrom}>`,
         to: email,
         subject: actualSubject,
         text: personalizedMessage,

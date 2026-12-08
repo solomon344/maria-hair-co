@@ -7,7 +7,7 @@ export const siteConfig = {
   description:
     "Botanical hair care for every texture — shampoos, conditioners, oils and treatments made with cold-pressed oils and organic extracts. Shop Mariéa Hair Co. online.",
   // Canonical site URL used for metadata, sitemap and structured data.
-  url: (process.env.NEXT_PUBLIC_BASE_URL || "https://marieahairco.com").replace(/\/$/, ""),
+  url: (process.env.NEXT_PUBLIC_BASE_URL || "https://mariahairco.com").replace(/\/$/, ""),
   locale: "en_US",
   currency: "GMD",
   keywords: [
