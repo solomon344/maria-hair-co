@@ -3,6 +3,7 @@
 import "@/app/style.css";
 import { CTA } from "@/components/CTA";
 import { Reveal, StaggerContainer, StaggerItem } from "@/components/reveal";
+import Image from "next/image";
 import { Leaf, Sparkles, Recycle, Star } from "lucide-react";
 
 const benefits = [
@@ -76,47 +77,42 @@ export function HomeContent() {
     <div className="flex flex-col min-h-screen">
 
       {/* ──────────── HERO ──────────── */}
-      <div className="banner h-[100dvh] w-full relative overflow-hidden">
-        {/* Decorative clip-path shapes */}
-        <div className="hero-shape-1" />
-        <div className="hero-shape-2" />
-        <div className="hero-shape-3" />
-        <div className="hero-shape-4" />
+      {/* Cream split layout: dark text on light for contrast, product photo shown in full colour. */}
+      <section className="w-full bg-[#faf7f2] border-b border-[#e8dfd3]">
+        <div className="max-w-7xl mx-auto px-6 md:px-8 pt-6 pb-14 md:py-20 lg:py-24 grid grid-cols-1 md:grid-cols-[1fr_1.1fr] items-center gap-10 lg:gap-16">
+          <div className="order-2 md:order-1 flex flex-col gap-6 hero-fade">
+            <p className="flex items-center gap-3 text-xs uppercase tracking-[0.3em] text-[#8a6a2a] font-body font-semibold">
+              <span className="w-8 h-px bg-[#c4a35a]" />
+              Botanical Hair Care
+            </p>
+            <h1 className="font-header text-[#1a120b] text-[2.5rem] leading-[1.1] sm:text-5xl lg:text-6xl">
+              Naturally Rooted.
+              <span className="block italic text-[#533a00]">Beautifully You.</span>
+            </h1>
+            <p className="text-[#5a4a3a] font-body text-base md:text-lg leading-relaxed max-w-md">
+              Shea butter, herbal mists and growth oils made with natural ingredients to
+              nourish, strengthen and grow every curl and coil.
+            </p>
+            <CTA />
+          </div>
 
-        <div className="w-full h-full bg-black/50 flex items-center px-6 pt-20 relative z-10">
-          <div className="flex flex-col gap-6 max-w-2xl">
-            <Reveal direction="up">
-              <h1 className="text-[3.5rem] md:text-[4rem] font-header text-white leading-tight">
-                <span>Naturally Rooted.</span>
-                <span className="block">Engineered for Brilliance.</span>
-              </h1>
-            </Reveal>
-
-            <Reveal direction="up" delay={0.2}>
-              <div className="text-white text-lg md:text-xl max-w-xl font-body">
-                <span>Experience the fusion of organic botanical wisdom and modern hair science.</span>
-                <span className="block">Professional results, sustainably sourced.</span>
-              </div>
-            </Reveal>
-
-            <Reveal direction="up" delay={0.4}>
-              <div>
-                <CTA />
-              </div>
-            </Reveal>
+          <div className="order-1 md:order-2 relative">
+            {/* Gold offset frame behind the photo */}
+            <div className="hidden md:block absolute -bottom-4 -right-4 w-full h-full border border-[#c4a35a]" aria-hidden />
+            <div className="relative aspect-[4/3] overflow-hidden bg-[#f5f0eb] shadow-[0_20px_60px_-25px_rgba(61,43,31,0.45)]">
+              <Image
+                src="/banner.jpeg"
+                alt="Mariéa Hair Co. shea butter, herbal hair mist, hair growth oil and edge growth oil"
+                fill
+                priority
+                sizes="(min-width: 768px) 55vw, 100vw"
+                // object-top crops off the tagline printed along the bottom of the photo
+                className="object-cover object-top"
+              />
+            </div>
           </div>
         </div>
-
-        {/* Wave/rope curve divider at hero bottom */}
-        <div className="hero-curve-divider">
-          <svg viewBox="0 0 1440 80" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">
-            <path
-              d="M0,40 C240,80 480,0 720,40 C960,80 1200,0 1440,40 L1440,80 L0,80 Z"
-              fill="#ffffff"
-            />
-          </svg>
-        </div>
-      </div>
+      </section>
 
       {/* ──────────── SHOP BY CATEGORY ──────────── */}
       <section className="px-6 md:px-8 py-16 md:py-20 max-w-7xl mx-auto w-full">
@@ -226,14 +222,14 @@ export function HomeContent() {
         </StaggerContainer>
       </section>
 
-      {/* ──────────── BANNER DIVIDER ──────────── */}
-      <section className="relative w-full h-[40dvh] md:h-[50dvh] bg-[url('/banner.jpeg')] bg-fixed bg-cover bg-center">
-        <div className="absolute inset-0 bg-black/60 flex flex-col items-center justify-center text-center px-6">
+      {/* ──────────── BRAND QUOTE ──────────── */}
+      <section className="w-full bg-[#3d2b1f]">
+        <div className="max-w-4xl mx-auto px-6 md:px-8 py-20 md:py-24 text-center">
           <Reveal direction="up">
-            <p className="text-white/80 text-sm uppercase tracking-[0.3em] font-body font-semibold mb-4">The Mariéa Difference</p>
+            <p className="text-[#c4a35a] text-xs uppercase tracking-[0.3em] font-body font-semibold mb-6">The Mariéa Difference</p>
           </Reveal>
-          <Reveal direction="up" delay={0.2}>
-            <p className="text-white text-2xl md:text-4xl font-header max-w-2xl leading-snug">
+          <Reveal direction="up" delay={0.15}>
+            <p className="text-[#faf7f2] text-2xl md:text-4xl font-header italic leading-snug">
               &ldquo;Every strand tells a story. We&rsquo;re here to make yours beautiful.&rdquo;
             </p>
           </Reveal>

@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { Mail } from "lucide-react";
+import { Mail, ArrowLeft } from "lucide-react";
 import { signIn, useSession } from "next-auth/react";
 
 export default function LoginPage() {
@@ -14,12 +14,67 @@ export default function LoginPage() {
   const [phone, setPhone] = useState("");
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState("");
+  // After the email is sent: show the box for the 6-digit code.
+  const [step, setStep] = useState<"email" | "code">("email");
+  const [code, setCode] = useState("");
 
   useEffect(() => {
     if (session) {
       router.push("/profile");
     }
   }, [session, router]);
+
+  // Auth.js sends bad/expired links and codes back here as ?error=…
+  useEffect(() => {
+    const error = new URLSearchParams(window.location.search).get("error");
+    if (error === "TooManyAttempts") {
+      setMessage("Too many wrong codes. Request a new code to try again.");
+    } else if (error === "Verification") {
+      setMessage("That link or code is invalid or has expired. Request a new one below.");
+    } else if (error) {
+      setMessage("Sign-in failed. Please try again.");
+    }
+  }, []);
+
+  const sendCode = async () => {
+    const result = await signIn("nodemailer", { email, redirect: false });
+    if (result?.ok && !result.error) {
+      setStep("code");
+      setCode("");
+      setMessage("");
+      return true;
+    }
+    return false;
+  };
+
+  const handleCodeSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!/^\d{6}$/.test(code)) {
+      setMessage("Enter the 6-digit code from your email.");
+      return;
+    }
+    setLoading(true);
+    // Same endpoint the email's link points to; the code is the link's token.
+    const params = new URLSearchParams({
+      email: email.trim().toLowerCase(),
+      token: code,
+      callbackUrl: "/profile",
+    });
+    window.location.href = `/api/auth/callback/nodemailer?${params}`;
+  };
+
+  const handleResend = async () => {
+    setLoading(true);
+    setMessage("");
+    try {
+      if (await sendCode()) setMessage("We sent you a new code.");
+      else setMessage("Could not send a new code. Please try again.");
+    } catch {
+      setMessage("Could not send a new code. Please try again.");
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const handleEmailSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -42,17 +97,9 @@ export default function LoginPage() {
           return;
         }
 
-        setMessage("Account created! Sending magic link...");
-        const result = await signIn("nodemailer", {
-          email,
-          name,
-          redirect: false,
-        });
-
-        if (result?.ok) {
-          setMessage("Account created. Check your email for a magic link.");
-        } else {
-          setMessage("Account created, but could not send magic link.");
+        setMessage("Account created! Sending your sign-in code...");
+        if (!(await sendCode())) {
+          setMessage("Account created, but we could not send your sign-in email.");
         }
       } catch {
         setMessage("Something went wrong. Please try again.");
@@ -63,14 +110,7 @@ export default function LoginPage() {
     }
 
     try {
-      const result = await signIn("nodemailer", {
-        email,
-        redirect: false,
-      });
-
-      if (result?.ok) {
-        setMessage("Check your email for a magic link to continue.");
-      } else if (result?.error) {
+      if (!(await sendCode())) {
         setMessage("Something went wrong. Please try again.");
       }
     } catch {
@@ -138,6 +178,58 @@ export default function LoginPage() {
             </div>
           )}
 
+          {step === "code" ? (
+            <form onSubmit={handleCodeSubmit} className="space-y-5">
+              <div>
+                <p className="text-sm font-body text-[#3a2a1a] leading-relaxed">
+                  We emailed a sign-in link and a 6-digit code to{" "}
+                  <strong className="text-[#1a120b]">{email}</strong>. Tap the link on the device with your
+                  email, or enter the code here.
+                </p>
+              </div>
+              <div>
+                <label htmlFor="code" className="block text-sm font-body text-[#6a5a4a] mb-1.5">Sign-in code</label>
+                <input
+                  id="code"
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  pattern="\d{6}"
+                  maxLength={6}
+                  autoFocus
+                  value={code}
+                  onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                  placeholder="000000"
+                  required
+                  className="w-full border border-[#e8dfd3] px-4 py-3 font-mono text-2xl tracking-[0.5em] text-center text-[#1a120b] focus:outline-none focus:border-[#533a00] transition-colors placeholder:text-[#e8dfd3]"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={loading || code.length !== 6}
+                className="w-full py-3.5 bg-[#533a00] text-white text-xs uppercase tracking-wider font-semibold hover:bg-[#3d2b1f] transition-colors disabled:opacity-70"
+              >
+                {loading ? "Please wait..." : "Sign In"}
+              </button>
+              <div className="flex items-center justify-between text-sm font-body">
+                <button
+                  type="button"
+                  onClick={() => { setStep("email"); setMessage(""); }}
+                  className="flex items-center gap-1 text-[#6a5a4a] hover:text-[#533a00]"
+                >
+                  <ArrowLeft className="w-4 h-4" /> Use a different email
+                </button>
+                <button
+                  type="button"
+                  onClick={handleResend}
+                  disabled={loading}
+                  className="text-[#533a00] font-semibold hover:underline disabled:opacity-60"
+                >
+                  Resend code
+                </button>
+              </div>
+            </form>
+          ) : (
           <form onSubmit={handleEmailSubmit} className="space-y-5">
             {mode === "signup" && (
               <div>
@@ -189,10 +281,11 @@ export default function LoginPage() {
               {loading
                 ? "Please wait..."
                 : mode === "login"
-                  ? "Send Magic Link"
+                  ? "Send Sign-In Code"
                   : "Create Account"}
             </button>
           </form>
+          )}
 
           <div className="flex items-center gap-4 my-8">
             <div className="flex-1 h-px bg-[#e8dfd3]" />

@@ -58,10 +58,20 @@ model Account {
 
 model VerificationToken {
   identifier String
-  token      String   @unique
+  // Not globally unique: sign-in tokens are 6-digit codes, so two people can
+  // hold the same code at once. Lookups always use (identifier, token).
+  token      String
   expires    DateTime
 
   @@unique([identifier, token])
+}
+
+// Failed-attempt counter for sign-in codes, so a 6-digit code can't be guessed.
+// Reset whenever a new code is emailed.
+model SignInAttempt {
+  identifier String   @id
+  count      Int      @default(0)
+  updatedAt  DateTime @updatedAt
 }
 
 model Category {

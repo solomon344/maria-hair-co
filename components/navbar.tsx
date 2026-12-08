@@ -27,20 +27,12 @@ export const Navbar = () => {
       href:"/shop"
     },
     {
-      name:"New Arrivals",
-      href:"/arrivals"
-    },
-    {
       name:"Hair Care",
       href:"/haircare"
-    },
-    {
-      name:"Our Story",
-      href:"/ourstory"
     }
   ]
 
-  // Landing page has a dark hero behind the navbar, other pages have light backgrounds
+  // The landing hero is cream, so the bar blends into it there; elsewhere it's white.
   const isLanding = pathname === "/";
 
   const closeMobileMenu = () => setIsMenuOpen(false);
@@ -48,15 +40,14 @@ export const Navbar = () => {
   return (
     <>
       <nav className={clsx(
-        "w-full px-6 md:px-8 py-4 flex items-center justify-between z-50",
-        isLanding ? "absolute top-0" : "relative bg-white border-b border-[#e8dfd3]"
+        "w-full px-6 md:px-8 py-4 flex items-center justify-between z-50 relative",
+        isLanding ? "bg-[#faf7f2]" : "bg-white border-b border-[#e8dfd3]"
       )}>
         {/* Mobile: Hamburger */}
         <button
           onClick={() => setIsMenuOpen(!isMenuOpen)}
           className={clsx(
-            "md:hidden p-1 transition-opacity hover:opacity-70",
-            isLanding ? "text-white" : "text-[#1a120b]"
+            "md:hidden p-1 transition-opacity hover:opacity-70 text-[#1a120b]"
           )}
           aria-label="Toggle menu"
         >
@@ -73,13 +64,9 @@ export const Navbar = () => {
           <ul className="flex items-center gap-6">
             {routed.map((item) => (
               <li key={item.name} className={clsx(
-                "underline-offset-8 hover:underline",
-                isLanding
-                  ? "hover:text-accent-hover text-white font-semibold hover:decoration-accent-hover"
-                  : "hover:text-[#533a00] text-[#6a5a4a] font-semibold hover:decoration-[#533a00]",
-                pathname == item.href
-                  ? isLanding ? "underline decoration-accent-hover" : "underline decoration-[#533a00] text-[#533a00]"
-                  : ""
+                "underline-offset-8 hover:underline text-sm tracking-[0.12em]",
+                "hover:text-[#533a00] text-[#5a4a3a] font-semibold hover:decoration-[#c4a35a]",
+                pathname == item.href ? "underline decoration-[#c4a35a] text-[#533a00]" : ""
               )}>
                 <NextLink className="font-light " href={item.href}>
                   {item.name.toUpperCase()}
@@ -91,8 +78,7 @@ export const Navbar = () => {
 
         {/* Icons */}
         <div className={clsx(
-          "flex items-center gap-3 md:gap-4",
-          isLanding ? "text-white" : "text-[#1a120b]"
+          "flex items-center gap-3 md:gap-4 text-[#1a120b]"
         )}>
           {session ? (
             <>

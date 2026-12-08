@@ -1,25 +1,20 @@
+import Image from "next/image";
 import NextLink from "next/link";
 
-export const Logo = ({ width = 140, height = 100 }: { width?: number; height?: number }) => {
+/** Brand lockup: the leaf + oil-drop mark from the real logo, plus the wordmark. */
+export const Logo = () => {
   return (
-    <NextLink href="/" className="group inline-flex items-center gap-2">
-      {/* Botanical mark */}
-      <span className="flex items-center justify-center w-9 h-9 rounded-full bg-[#533a00] text-white transition-colors group-hover:bg-[#3d2b1f]">
-        <svg viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg" className="w-5 h-5">
-          <path
-            d="M14 3C14 3 8 7 8 13C8 16 10 19 14 22C18 19 20 16 20 13C20 7 14 3 14 3Z"
-            fill="currentColor"
-            opacity="0.9"
-          />
-          <path
-            d="M14 8C14 8 11 10 11 13.5C11 15.5 12.5 18 14 20C15.5 18 17 15.5 17 13.5C17 10 14 8 14 8Z"
-            fill="white"
-            opacity="0.35"
-          />
-        </svg>
-      </span>
-      <span className="font-header font-bold text-lg md:text-xl tracking-tight text-[#1a120b]">
-        Mariéa <span className="font-light italic">Hair Co.</span>
+    <NextLink href="/" className="group inline-flex items-center gap-2.5" aria-label="Mariéa Hair Co. home">
+      <Image
+        src="/logo-mark.png"
+        alt=""
+        width={24}
+        height={40}
+        priority
+        className="h-9 w-auto transition-transform duration-300 group-hover:-translate-y-0.5"
+      />
+      <span className="font-header text-xl md:text-2xl leading-none tracking-tight text-[#3d2b1f]">
+        Mariéa <span className="italic text-[#8a6a2a]">Hair Co.</span>
       </span>
     </NextLink>
   );

@@ -17,8 +17,11 @@ export const smtpServer =
       }
     : undefined;
 
-/** info@ — sign-in links and other system emails. */
+/** info@ — general system emails. */
 export const systemFrom = process.env.EMAIL_FROM;
+
+/** no-reply@ — sign-in links and codes. Falls back to the system address. */
+export const authFrom = process.env.AUTH_EMAIL_FROM || process.env.EMAIL_FROM;
 
 /** fatima@ — emails sent from the admin page. Falls back to the system address. */
 export const adminFrom = process.env.ADMIN_EMAIL_FROM || process.env.EMAIL_FROM;
