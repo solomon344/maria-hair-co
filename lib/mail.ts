@@ -9,7 +9,8 @@ const pass = process.env.SMTP_PASSWORD;
 export const smtpServer =
   user && pass
     ? {
-        host: process.env.SMTP_HOST || "smtppro.zoho.com",
+        // smtp.zoho.com: this account's Zoho plan rejects smtppro.zoho.com (554 Access Restricted).
+        host: process.env.SMTP_HOST || "smtp.zoho.com",
         port,
         secure: port === 465, // 465 = SSL; 587 = STARTTLS
         auth: { user, pass },
