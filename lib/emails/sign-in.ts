@@ -1,4 +1,5 @@
-import { absoluteUrl, siteConfig } from "@/config/site";
+import { siteConfig } from "@/config/site";
+import { emailBaseUrl, emailLogoUrl } from "./layout";
 
 // Brand palette (matches the site).
 const c = {
@@ -35,8 +36,8 @@ export function signInEmail({
   const preheader = `Your sign-in code is ${code}. It expires in ${expiresInMinutes} minutes.`;
   const safeUrl = escape(url);
   const safeEmail = escape(email);
-  const logo = absoluteUrl("/icon-512.png");
-  const site = siteConfig.url.replace(/^https?:\/\//, "");
+  const logo = emailLogoUrl;
+  const site = emailBaseUrl.replace(/^https?:\/\//, "");
   const year = new Date().getFullYear();
 
   const html = `<!DOCTYPE html>
@@ -60,7 +61,7 @@ export function signInEmail({
           <!-- Logo -->
           <tr>
             <td align="center" style="padding:36px 32px 8px;">
-              <a href="${siteConfig.url}" style="text-decoration:none;">
+              <a href="${emailBaseUrl}" style="text-decoration:none;">
                 <img src="${logo}" width="132" height="132" alt="${escape(siteConfig.name)}" style="display:block;width:132px;height:132px;border:0;font-family:Georgia,serif;font-size:22px;color:${c.brown};">
               </a>
             </td>
@@ -130,7 +131,7 @@ export function signInEmail({
             <td align="center" style="padding:24px 32px;background-color:${c.cream};border-top:1px solid ${c.line};">
               <div style="font-family:Georgia,'Times New Roman',serif;font-size:13px;font-style:italic;color:${c.brown};">${escape(siteConfig.tagline)}</div>
               <div style="padding-top:8px;font-family:Arial,Helvetica,sans-serif;font-size:11px;line-height:1.6;color:${c.muted};">
-                <a href="${siteConfig.url}" style="color:${c.muted};text-decoration:underline;">${escape(site)}</a>
+                <a href="${emailBaseUrl}" style="color:${c.muted};text-decoration:underline;">${escape(site)}</a>
                 &nbsp;&middot;&nbsp; &copy; ${year} ${escape(siteConfig.name)}
               </div>
             </td>
@@ -154,7 +155,7 @@ The link and code expire in ${expiresInMinutes} minutes and work once.
 Didn't ask to sign in? You can safely ignore this email - no one can access your account without this link or code. Never share the code with anyone.
 
 ${siteConfig.tagline}
-${siteConfig.url}`;
+${emailBaseUrl}`;
 
   return { subject, html, text };
 }

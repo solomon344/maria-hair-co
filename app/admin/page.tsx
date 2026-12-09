@@ -176,13 +176,14 @@ export default function AdminPage() {
         }),
       });
 
+      const data = await res.json().catch(() => ({}));
       if (res.ok) {
-        alert("Email sent successfully!");
+        alert(data.message || "Email sent successfully!");
         setSelectedUsers([]);
         setSubject("");
         setMessage("");
       } else {
-        alert("Failed to send email");
+        alert(data.error || "Failed to send email");
       }
     } catch {
       alert("Something went wrong");
@@ -203,10 +204,11 @@ export default function AdminPage() {
         }),
       });
 
+      const data = await res.json().catch(() => ({}));
       if (res.ok) {
-        alert("New products notification sent to all users!");
+        alert(data.message || "New products email sent!");
       } else {
-        alert("Failed to send notification");
+        alert(data.error || "Failed to send notification");
       }
     } catch {
       alert("Something went wrong");
