@@ -3,6 +3,7 @@ import { auth } from "@/lib/auth";
 import { isAdminEmail } from "@/lib/admin";
 import { prisma } from "@/lib/prisma";
 import { adminFrom, smtpServer } from "@/lib/mail";
+import { siteConfig } from "@/config/site";
 // @ts-ignore
 import nodemailer from "nodemailer";
 
@@ -96,7 +97,7 @@ export async function POST(request: Request) {
             <div class="greeting">${greeting}</div>
             <div class="body-text">${content}</div>
             <div style="text-align: center; margin-top: 30px;">
-                <a href="${process.env.NEXT_PUBLIC_BASE_URL || 'https://mariahairco.com'}" class="cta">Shop Now</a>
+                <a href="${siteConfig.url}" class="cta">Shop Now</a>
             </div>
         </div>
         <div class="footer">
@@ -198,7 +199,7 @@ export async function POST(request: Request) {
             <div class="body-text">${content}</div>
             ${productsSection}
             <div style="text-align: center; margin-top: 30px;">
-                <a href="${process.env.NEXT_PUBLIC_BASE_URL || 'https://mariahairco.com'}" class="cta">Shop Now</a>
+                <a href="${siteConfig.url}" class="cta">Shop Now</a>
             </div>
         </div>
         <div class="footer">

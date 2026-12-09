@@ -31,7 +31,9 @@ export async function POST(request: Request) {
       },
     });
 
-    const url = `${process.env.NEXT_PUBLIC_BASE_URL || "http://localhost:3000"}/cart/share/${shared.token}`;
+    // Build the link from the site the customer is actually on (www, preview or
+    // local), so it always points at the deployment whose database holds the cart.
+    const url = `${new URL(request.url).origin}/cart/share/${shared.token}`;
 
     return NextResponse.json({ url, token: shared.token });
   } catch (error) {

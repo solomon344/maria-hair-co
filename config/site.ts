@@ -1,5 +1,18 @@
 export type SiteConfig = typeof siteConfig;
 
+const PRODUCTION_URL = "https://www.mariahairco.com";
+
+// NEXT_PUBLIC_BASE_URL, except a localhost value never reaches a Vercel build
+// (that put localhost in the live canonical tags, sitemap and share links).
+function resolveSiteUrl() {
+  const configured = process.env.NEXT_PUBLIC_BASE_URL?.trim();
+  const onVercel = !!process.env.VERCEL;
+  if (configured && !(onVercel && /localhost|127\.0\.0\.1/.test(configured))) {
+    return configured.replace(/\/$/, "");
+  }
+  return PRODUCTION_URL;
+}
+
 export const siteConfig = {
   name: "Mariéa Hair Co.",
   shortName: "Mariéa",
@@ -7,7 +20,7 @@ export const siteConfig = {
   description:
     "Botanical hair care for every texture — shampoos, conditioners, oils and treatments made with cold-pressed oils and organic extracts. Shop Mariéa Hair Co. online.",
   // Canonical site URL used for metadata, sitemap and structured data.
-  url: (process.env.NEXT_PUBLIC_BASE_URL || "https://mariahairco.com").replace(/\/$/, ""),
+  url: resolveSiteUrl(),
   locale: "en_US",
   currency: "GMD",
   keywords: [

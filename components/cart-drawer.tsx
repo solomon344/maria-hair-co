@@ -60,7 +60,7 @@ export function CartDrawer() {
         setError(data.error || "Something went wrong.");
         return;
       }
-      setShareUrl(data.url);
+      setShareUrl(data.token ? `${window.location.origin}/cart/share/${data.token}` : data.url);
     } catch {
       setError("Something went wrong. Please try again.");
     }
