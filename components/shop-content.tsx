@@ -276,7 +276,7 @@ function ShopInner() {
                   <div key={product.id} className="group">
                     {viewMode === "grid" ? (
                       <>
-                        <NextLink href={`/shop/D{product.slug}`} className="block">
+                        <NextLink href={`/shop/${product.slug}`} className="block">
                           <div className="aspect-[3/4] overflow-hidden bg-[#f5f0eb] mb-4 relative">
                             <img
                               src={product.image}
