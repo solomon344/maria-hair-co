@@ -12,6 +12,24 @@ import {
 } from "@/lib/payment-methods";
 
 /**
+ * The ModemPay SDK puts the raw API response in `error.message`, e.g.
+ * `{ "statusCode": 400, "message": "Insufficient balance…" }`. Pull out the
+ * human-readable part so customers never see JSON.
+ */
+function modemPayErrorMessage(error: unknown): string | null {
+  const raw = (error as { message?: unknown })?.message;
+  if (typeof raw !== "string" || !raw.trim()) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    const msg = Array.isArray(parsed?.message) ? parsed.message.join(". ") : parsed?.message ?? parsed?.error;
+    return typeof msg === "string" && msg.trim() ? msg.trim() : null;
+  } catch {
+    // Plain-text message; skip anything that still looks like code or JSON.
+    return /^[\[{]/.test(raw.trim()) ? null : raw.trim();
+  }
+}
+
+/**
  * Creates a PENDING order and a ModemPay payment for it, then returns the
  * ModemPay `paymentLink` the browser must redirect to.
  *
@@ -180,11 +198,12 @@ export async function POST(request: Request) {
       // Don't leave an order behind that can never be paid.
       await prisma.order.update({ where: { id: order.id }, data: { status: "CANCELED" } });
       console.error("ModemPay payment creation failed:", error);
+      const reason = modemPayErrorMessage(error);
       return NextResponse.json(
         {
           error: `We couldn't start the ${method.label} payment. ${
-            (error as Error)?.message || "Please try another method."
-          }`,
+            reason ? `${reason.replace(/\.?$/, ".")} ` : ""
+          }Please try again or choose another method.`,
         },
         { status: 502 }
       );
