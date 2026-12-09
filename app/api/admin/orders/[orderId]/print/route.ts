@@ -95,6 +95,7 @@ export async function GET(
             </tbody>
           </table>
           <div style="text-align: right; margin-top: 20px;">
+            ${order.couponCode ? `<p>Coupon ${esc(order.couponCode)}: −${formatPrice(Number(order.discount))}</p>` : ""}
             <p class="total">Total: ${formatPrice(Number(order.total))}</p>
           </div>
         </body>

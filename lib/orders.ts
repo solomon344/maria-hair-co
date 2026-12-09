@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { recordCouponUse } from "@/lib/coupons";
 
 /** Shape of a ModemPay transaction / charge payload (API response or webhook). */
 export interface ModemPayRecord {
@@ -78,6 +79,9 @@ export async function markOrderPaid(
     where: { id: orderId, status: "PENDING_PAYMENT" },
     data: { status: "PAID", paymentRef: ref },
   });
+
+  // Only the call that actually flipped the order counts the coupon use.
+  if (count > 0) await recordCouponUse(order.couponCode);
 
   return { ok: true, orderId, alreadyPaid: count === 0 };
 }

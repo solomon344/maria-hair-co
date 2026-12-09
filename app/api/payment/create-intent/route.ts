@@ -3,6 +3,8 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { calculateTotals } from "@/lib/pricing";
 import { modempay } from "@/lib/modempay";
+import { priceCart } from "@/lib/cart-pricing";
+import { checkCoupon, normalizeCouponCode } from "@/lib/coupons";
 import {
   PAYMENT_METHODS,
   isPaymentMethodId,
@@ -49,7 +51,14 @@ export async function POST(request: Request) {
   try {
     const session = await auth();
     const body = await request.json();
-    const { items, customerInfo, sharedToken, paymentMethod, walletNumber } = body ?? {};
+    const {
+      items,
+      customerInfo,
+      sharedToken,
+      paymentMethod,
+      walletNumber,
+      couponCode: rawCouponCode,
+    } = body ?? {};
 
     let userId: string | null = session?.user?.id ?? null;
 
@@ -97,43 +106,34 @@ export async function POST(request: Request) {
       }
     }
 
-    if (!Array.isArray(items) || items.length === 0) {
-      return NextResponse.json({ error: "Your cart is empty" }, { status: 400 });
-    }
-
-    const quantities = new Map<string, number>();
-    for (const item of items) {
-      const qty = Number(item?.quantity);
-      if (typeof item?.productId !== "string" || !Number.isInteger(qty) || qty < 1) {
-        return NextResponse.json({ error: "Invalid cart item" }, { status: 400 });
-      }
-      quantities.set(item.productId, (quantities.get(item.productId) || 0) + qty);
-    }
-
-    const products = await prisma.product.findMany({
-      where: { id: { in: Array.from(quantities.keys()) } },
-      select: { id: true, name: true, price: true, image: true, stockQty: true },
-    });
-
-    if (products.length !== quantities.size) {
-      return NextResponse.json(
-        { error: "Some items in your cart are no longer available" },
-        { status: 400 }
-      );
-    }
-
-    for (const p of products) {
-      if (p.stockQty < quantities.get(p.id)!) {
-        return NextResponse.json({ error: `Not enough stock for ${p.name}` }, { status: 400 });
-      }
-    }
-
-    const subtotal = products.reduce((sum, p) => sum + Number(p.price) * quantities.get(p.id)!, 0);
-    const { total } = calculateTotals(subtotal);
+    const cart = await priceCart(items);
+    if (!cart.ok) return NextResponse.json({ error: cart.error }, { status: 400 });
+    const { products, quantities, subtotal } = cart;
 
     const name = `${info.firstName!.trim()} ${info.lastName!.trim()}`;
     const email = info.email!.trim().toLowerCase();
     const phone = normalizeGambianNumber(info.phone!)!;
+
+    // Re-check the coupon here: the discount is only ever decided on the server.
+    let couponCode: string | null = null;
+    let discount = 0;
+    if (normalizeCouponCode(rawCouponCode)) {
+      const coupon = await checkCoupon(rawCouponCode, subtotal, email);
+      if (!coupon.ok) {
+        return NextResponse.json({ error: coupon.error, couponError: true }, { status: 400 });
+      }
+      couponCode = coupon.code;
+      discount = coupon.discount;
+    }
+
+    const totals = calculateTotals(subtotal, discount);
+    const { total } = totals;
+    if (total < 10) {
+      return NextResponse.json(
+        { error: "The order total must be at least D10.00 to pay online." },
+        { status: 400 }
+      );
+    }
 
     const order = await prisma.order.create({
       data: {
@@ -149,6 +149,8 @@ export async function POST(request: Request) {
           paymentMethod: method.id,
         },
         total,
+        discount: totals.discount,
+        couponCode,
         status: "PENDING_PAYMENT",
         items: {
           create: products.map((p) => ({

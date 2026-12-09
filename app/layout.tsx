@@ -8,6 +8,7 @@ import { siteConfig } from "@/config/site";
 import { JsonLd } from "@/components/json-ld";
 import { fontSans, headerFont, bodyFont } from "@/config/fonts";
 import { Navbar } from "@/components/navbar";
+import { AnnouncementBar } from "@/components/announcement-bar";
 import { Footer } from "@/components/footer";
 import { CartProvider } from "@/context/cart-context";
 import { CartDrawer } from "@/components/cart-drawer";
@@ -87,6 +88,7 @@ export default function RootLayout({
         <Providers themeProps={{ attribute: "class", defaultTheme: "dark" }}>
           <CartProvider>
             <div className="relative flex flex-col bg-white/80 ">
+              <AnnouncementBar />
               <Navbar />
               <main className="">
                 {children}

@@ -4,7 +4,7 @@ import { useState, useEffect, useRef, Suspense } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
 import Image from "next/image";
-import { ArrowLeft, Check, Lock } from "lucide-react";
+import { ArrowLeft, Check, Lock, Tag } from "lucide-react";
 import { useCart } from "@/context/cart-context";
 import { calculateTotals, formatPrice } from "@/lib/pricing";
 import {
@@ -88,6 +88,10 @@ function CheckoutContent() {
   const [walletTouched, setWalletTouched] = useState(false);
   const hasLoadedShared = useRef(false);
   const hasPrefilled = useRef(false);
+  const [couponInput, setCouponInput] = useState("");
+  const [coupon, setCoupon] = useState<{ code: string; label: string; description: string | null; discount: number } | null>(null);
+  const [couponError, setCouponError] = useState<string | null>(null);
+  const [applyingCoupon, setApplyingCoupon] = useState(false);
 
   // Prefill name and email for signed-in customers.
   useEffect(() => {
@@ -134,7 +138,43 @@ function CheckoutContent() {
     loadShared();
   }, [sharedToken, items.length]);
 
-  const { shipping, tax, total } = calculateTotals(subtotal);
+  const cartPayload = items.map((item) => ({ productId: item.id, quantity: item.quantity }));
+  const cartKey = JSON.stringify(cartPayload);
+
+  const applyCoupon = async (code: string) => {
+    if (!code.trim()) return;
+    setApplyingCoupon(true);
+    setCouponError(null);
+    try {
+      const res = await fetch("/api/coupons/validate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code, items: cartPayload, email: info.email || undefined }),
+      });
+      const data = await res.json();
+      if (data.ok) {
+        setCoupon({ code: data.code, label: data.label, description: data.description, discount: data.discount });
+        setCouponInput("");
+      } else {
+        setCoupon(null);
+        setCouponError(data.error || "That code isn't valid");
+      }
+    } catch {
+      setCouponError("Couldn't check that code. Try again.");
+    } finally {
+      setApplyingCoupon(false);
+    }
+  };
+
+  // The discount depends on the cart, so re-check the code when the cart changes.
+  const lastCartKey = useRef(cartKey);
+  useEffect(() => {
+    if (lastCartKey.current === cartKey) return;
+    lastCartKey.current = cartKey;
+    if (coupon && items.length) applyCoupon(coupon.code);
+  }, [cartKey]);
+
+  const { shipping, tax, total, discount } = calculateTotals(subtotal, coupon?.discount ?? 0);
   const selected = PAYMENT_METHODS.find((m) => m.id === method);
   const methods = PAYMENT_METHODS.filter((m) => availableMethods.includes(m.id));
 
@@ -181,7 +221,8 @@ function CheckoutContent() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          items: items.map((item) => ({ productId: item.id, quantity: item.quantity })),
+          items: cartPayload,
+          couponCode: coupon?.code,
           customerInfo: info,
           paymentMethod: selected.id,
           walletNumber: selected.type === "wallet" ? walletNumber : undefined,
@@ -194,6 +235,11 @@ function CheckoutContent() {
           setErrors(data.fieldErrors);
           const firstBad = Object.keys(data.fieldErrors)[0] as keyof DeliveryInfo;
           setStep(CONTACT_FIELDS.includes(firstBad) ? "contact" : "delivery");
+        }
+        if (data.couponError) {
+          // e.g. used up or expired since it was applied, or already used by this email.
+          setCoupon(null);
+          setCouponError(data.error);
         }
         setPaymentError(data.error || "We couldn't start the payment. Please try again.");
         setPlacingOrder(false);
@@ -505,11 +551,68 @@ function CheckoutContent() {
                 ))}
               </div>
 
+              {/* Coupon */}
+              <div className="border-t border-[#e8dfd3] pt-5 mb-5">
+                {coupon ? (
+                  <div className="flex items-start justify-between gap-3 bg-white border border-dashed border-[#c4a35a] px-3 py-2.5">
+                    <div className="flex items-start gap-2 min-w-0">
+                      <Tag className="w-4 h-4 mt-0.5 text-[#8a6a2a] shrink-0" />
+                      <div className="min-w-0">
+                        <p className="font-body text-sm font-semibold text-[#1a120b] tracking-wider">{coupon.code}</p>
+                        <p className="font-body text-xs text-[#6a5a4a]">
+                          {coupon.description ? `${coupon.description} · ` : ""}
+                          {coupon.label}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      onClick={() => setCoupon(null)}
+                      className="text-xs text-[#8a6a2a] underline underline-offset-2 shrink-0"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                ) : (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      applyCoupon(couponInput);
+                    }}
+                    className="flex gap-2"
+                  >
+                    <input
+                      value={couponInput}
+                      onChange={(e) => {
+                        setCouponInput(e.target.value.toUpperCase());
+                        setCouponError(null);
+                      }}
+                      placeholder="Coupon code"
+                      aria-label="Coupon code"
+                      className="flex-1 min-w-0 border border-[#e8dfd3] bg-white px-3 py-2.5 font-body text-sm uppercase tracking-wider text-[#1a120b] placeholder:normal-case placeholder:tracking-normal placeholder:text-[#c4b5a0] focus:outline-none focus:border-[#533a00]"
+                    />
+                    <button
+                      type="submit"
+                      disabled={applyingCoupon || !couponInput.trim() || !items.length}
+                      className="px-4 border border-[#533a00] text-[#533a00] text-xs uppercase tracking-wider font-semibold hover:bg-[#533a00] hover:text-white transition-colors disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-[#533a00]"
+                    >
+                      {applyingCoupon ? "…" : "Apply"}
+                    </button>
+                  </form>
+                )}
+                {couponError && <p className="mt-1.5 text-xs text-red-600 font-body">{couponError}</p>}
+              </div>
+
               <div className="space-y-3 border-t border-[#e8dfd3] pt-5">
                 <div className="flex items-center justify-between">
                   <span className="font-body text-sm text-[#6a5a4a]">Subtotal</span>
                   <span className="font-body text-sm text-[#1a120b]">{formatPrice(subtotal)}</span>
                 </div>
+                {discount > 0 && (
+                  <div className="flex items-center justify-between">
+                    <span className="font-body text-sm text-[#8a6a2a]">Discount ({coupon?.code})</span>
+                    <span className="font-body text-sm text-[#8a6a2a]">−{formatPrice(discount)}</span>
+                  </div>
+                )}
                 <div className="flex items-center justify-between">
                   <span className="font-body text-sm text-[#6a5a4a]">Shipping</span>
                   <span className="font-body text-sm text-[#1a120b]">

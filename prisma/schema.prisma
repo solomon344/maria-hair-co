@@ -138,6 +138,8 @@ model Order {
   customerPhone String?
   address       Json
   total         Decimal    @db.Decimal(10, 2)
+  discount      Decimal    @default(0) @db.Decimal(10, 2)
+  couponCode    String?
   status        OrderStatus @default(PENDING_PAYMENT)
   paymentRef    String?
   createdAt     DateTime   @default(now())
@@ -188,6 +190,40 @@ model WishlistItem {
   product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
 
   @@unique([wishlistId, productId])
+}
+
+model Coupon {
+  id              String       @id @default(cuid())
+  code            String       @unique // stored uppercase
+  description     String?
+  type            DiscountType
+  value           Decimal      @db.Decimal(10, 2) // percent (1–100) or dalasi amount
+  minSubtotal     Decimal?     @db.Decimal(10, 2)
+  maxUses         Int? // total paid orders allowed; null = unlimited
+  usedCount       Int          @default(0)
+  oncePerCustomer Boolean      @default(false)
+  startsAt        DateTime?
+  expiresAt       DateTime?
+  active          Boolean      @default(true)
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+}
+
+enum DiscountType {
+  PERCENT
+  FIXED
+}
+
+model Announcement {
+  id        String    @id @default(cuid())
+  message   String
+  linkUrl   String?
+  linkLabel String?
+  active    Boolean   @default(true)
+  startsAt  DateTime?
+  endsAt    DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
 }
 
 enum OrderStatus {

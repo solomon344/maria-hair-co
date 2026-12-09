@@ -10,10 +10,16 @@ export const formatPrice = (amount: number) => `D${amount.toFixed(2)}`;
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
-export function calculateTotals(subtotal: number) {
-  const shipping = subtotal >= FREE_SHIPPING_THRESHOLD ? 0 : SHIPPING_FEE;
-  const tax = round2(subtotal * TAX_RATE);
-  const total = round2(subtotal + shipping + tax);
+/**
+ * A coupon discount comes off the item subtotal first; free shipping and tax
+ * are then based on what the customer actually pays for the items.
+ */
+export function calculateTotals(subtotal: number, discount = 0) {
+  const applied = round2(Math.min(Math.max(discount, 0), subtotal));
+  const discounted = subtotal - applied;
+  const shipping = subtotal === 0 || discounted >= FREE_SHIPPING_THRESHOLD ? 0 : SHIPPING_FEE;
+  const tax = round2(discounted * TAX_RATE);
+  const total = round2(discounted + shipping + tax);
 
-  return { subtotal: round2(subtotal), shipping, tax, total };
+  return { subtotal: round2(subtotal), discount: applied, shipping, tax, total };
 }

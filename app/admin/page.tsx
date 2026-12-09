@@ -4,10 +4,12 @@ import { useState, useEffect, useCallback } from "react";
 import { slugify } from "@/lib/slug";
 import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
-import { ShoppingBag, Users, Mail, Printer, ArrowLeft, Send, Box, Plus, Trash2, Check, ChevronDown, Upload, X, Tags, PlusCircle } from "lucide-react";
+import { ShoppingBag, Users, Mail, Printer, ArrowLeft, Send, Box, Plus, Trash2, Check, ChevronDown, Upload, X, Tags, PlusCircle, TicketPercent, Megaphone } from "lucide-react";
+import { CouponsPanel } from "@/components/admin/coupons-panel";
+import { AnnouncementsPanel } from "@/components/admin/announcements-panel";
 import { useEdgeStore } from "@/lib/edgestore";
 
-type AdminTab = "orders" | "users" | "products" | "categories" | "email";
+type AdminTab = "orders" | "users" | "products" | "categories" | "coupons" | "announcements" | "email";
 type EmailTemplate = "hair-tips" | "general" | "new-products";
 
 interface ProductForm {
@@ -533,6 +535,8 @@ The Mariéa Hair Co. Team`,
             { key: "users" as AdminTab, label: "Users", icon: Users },
             { key: "products" as AdminTab, label: "Products", icon: Box },
             { key: "categories" as AdminTab, label: "Categories", icon: Tags },
+            { key: "coupons" as AdminTab, label: "Coupons", icon: TicketPercent },
+            { key: "announcements" as AdminTab, label: "Announcements", icon: Megaphone },
             { key: "email" as AdminTab, label: "Send Email", icon: Mail },
           ].map((tab) => {
             const Icon = tab.icon;
@@ -584,7 +588,14 @@ The Mariéa Hair Co. Team`,
                       </div>
                     </div>
                     <div className="flex items-center justify-between">
-                      <span className="text-sm text-[#6a5a4a] font-body">{order.items?.length || 0} items</span>
+                      <span className="text-sm text-[#6a5a4a] font-body">
+                        {order.items?.length || 0} items
+                        {order.couponCode && (
+                          <span className="ml-3 text-[#8a6a2a]">
+                            Coupon {order.couponCode} (−D{Number(order.discount).toFixed(2)})
+                          </span>
+                        )}
+                      </span>
                       <span className="font-header font-bold text-[#533a00]">D{Number(order.total).toFixed(2)}</span>
                     </div>
                   </div>
@@ -1252,6 +1263,10 @@ The Mariéa Hair Co. Team`,
             )}
           </div>
         )}
+
+        {activeTab === "coupons" && <CouponsPanel />}
+
+        {activeTab === "announcements" && <AnnouncementsPanel />}
 
         {activeTab === "email" && (
           <div>
