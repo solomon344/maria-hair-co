@@ -5,7 +5,7 @@ import { prisma } from "@/lib/prisma";
 
 /**
  * ModemPay webhook — backup path for marking orders PAID when the browser
- * never reaches /api/payment/confirm (tab closed, network drop, etc.).
+ * never comes back to /payment/return (tab closed, network drop, etc.).
  *
  * Configure in the ModemPay dashboard → Developers → Webhooks:
  *   URL:    https://<your-domain>/api/payment/webhook

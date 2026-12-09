@@ -1,59 +1,116 @@
 "use client";
 
 import { useState, useEffect, useRef, Suspense } from "react";
-import { useSearchParams } from "next/navigation";
+import { useSearchParams, useRouter } from "next/navigation";
+import { useSession } from "next-auth/react";
+import Image from "next/image";
+import { ArrowLeft, Check, Lock } from "lucide-react";
 import { useCart } from "@/context/cart-context";
-import { useRouter } from "next/navigation";
-import { ArrowLeft, Shield, Truck } from "lucide-react";
-import { calculateTotals } from "@/lib/pricing";
+import { calculateTotals, formatPrice } from "@/lib/pricing";
+import {
+  GAMBIA_REGIONS,
+  PAYMENT_METHODS,
+  validateDeliveryInfo,
+  type DeliveryInfo,
+  type PaymentMethodId,
+} from "@/lib/payment-methods";
 
-declare global {
-  interface Window {
-    ModemPayCheckout?: (config: any) => { close: () => void };
-  }
+type Step = "contact" | "delivery" | "payment";
+type FieldErrors = Partial<Record<keyof DeliveryInfo, string>>;
+
+const STEPS: { key: Step; label: string }[] = [
+  { key: "contact", label: "Contact" },
+  { key: "delivery", label: "Delivery" },
+  { key: "payment", label: "Payment" },
+];
+
+const CONTACT_FIELDS: (keyof DeliveryInfo)[] = ["firstName", "lastName", "email", "phone"];
+const DELIVERY_FIELDS: (keyof DeliveryInfo)[] = ["address", "town", "region"];
+
+const inputClass = (error?: string) =>
+  `w-full border px-4 py-3 font-body text-sm text-[#1a120b] bg-white focus:outline-none transition-colors placeholder:text-[#c4b5a0] ${
+    error ? "border-red-400 focus:border-red-500" : "border-[#e8dfd3] focus:border-[#533a00]"
+  }`;
+
+function Field({
+  label,
+  error,
+  optional,
+  children,
+}: {
+  label: string;
+  error?: string;
+  optional?: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <div>
+      <label className="block text-sm font-body text-[#6a5a4a] mb-1.5">
+        {label}
+        {optional && <span className="text-[#c4b5a0]"> (optional)</span>}
+      </label>
+      {children}
+      {error && <p className="mt-1 text-xs text-red-600 font-body">{error}</p>}
+    </div>
+  );
 }
-
-interface DeliveryInfo {
-  name: string;
-  email: string;
-  phone: string;
-  address: string;
-  apartment: string;
-  city: string;
-  state: string;
-  zip: string;
-}
-
-const MODEMPAY_PUBLIC_KEY = process.env.NEXT_PUBLIC_MODEMPAY_PUBLIC_KEY || "";
 
 function CheckoutContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const sharedToken = searchParams.get("shared");
-  const { items, subtotal, clearCart, loadCart, setSharedCart } = useCart();
-  const [step, setStep] = useState<"info" | "shipping" | "payment">("info");
+  const wasCancelled = searchParams.get("cancelled") === "1";
+  const { data: session } = useSession();
+  const { items, subtotal, loadCart, setSharedCart } = useCart();
+
+  const [step, setStep] = useState<Step>("contact");
   const [loadingShared, setLoadingShared] = useState(false);
   const [placingOrder, setPlacingOrder] = useState(false);
-  const [paymentError, setPaymentError] = useState<string | null>(null);
-  const [deliveryInfo, setDeliveryInfo] = useState<DeliveryInfo>({
-    name: "",
+  const [paymentError, setPaymentError] = useState<string | null>(
+    wasCancelled ? "Payment was cancelled. Your cart is still here — choose a method to try again." : null
+  );
+  const [errors, setErrors] = useState<FieldErrors>({});
+  const [info, setInfo] = useState<DeliveryInfo>({
+    firstName: "",
+    lastName: "",
     email: "",
     phone: "",
     address: "",
-    apartment: "",
-    city: "",
-    state: "",
-    zip: "",
+    town: "",
+    region: "",
+    landmark: "",
   });
+  const [availableMethods, setAvailableMethods] = useState<PaymentMethodId[]>(
+    PAYMENT_METHODS.map((m) => m.id)
+  );
+  const [method, setMethod] = useState<PaymentMethodId | null>(null);
+  const [walletNumber, setWalletNumber] = useState("");
+  const [walletTouched, setWalletTouched] = useState(false);
   const hasLoadedShared = useRef(false);
+  const hasPrefilled = useRef(false);
 
-  // Load the ModemPay inline checkout script once on the client.
+  // Prefill name and email for signed-in customers.
   useEffect(() => {
-    if (window.ModemPayCheckout) return;
-    const script = document.createElement("script");
-    script.src = "https://api.modempay.com/js/v1.js";
-    script.async = true;
-    document.body.appendChild(script);
+    if (hasPrefilled.current || !session?.user) return;
+    hasPrefilled.current = true;
+    const [first = "", ...rest] = (session.user.name || "").trim().split(/\s+/);
+    setInfo((prev) => ({
+      ...prev,
+      firstName: prev.firstName || first,
+      lastName: prev.lastName || rest.join(" "),
+      email: prev.email || session.user?.email || "",
+      phone: prev.phone || (session.user as { phone?: string }).phone || "",
+    }));
+  }, [session]);
+
+  // Only offer methods switched on for the ModemPay account.
+  useEffect(() => {
+    fetch("/api/payment/methods")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (Array.isArray(d?.methods) && d.methods.length) setAvailableMethods(d.methods);
+      })
+      .catch(() => {});
   }, []);
 
   // Load shared cart if token present and cart is empty
@@ -67,9 +124,7 @@ function CheckoutContent() {
         const res = await fetch(`/api/cart/share/${sharedToken}`);
         if (!res.ok) return;
         const data = await res.json();
-        if (data.items) {
-          loadCart(data.items);
-        }
+        if (data.items) loadCart(data.items);
       } catch {
         // ignore
       } finally {
@@ -80,93 +135,83 @@ function CheckoutContent() {
   }, [sharedToken, items.length]);
 
   const { shipping, tax, total } = calculateTotals(subtotal);
+  const selected = PAYMENT_METHODS.find((m) => m.id === method);
+  const methods = PAYMENT_METHODS.filter((m) => availableMethods.includes(m.id));
 
-  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
-    const { name, value } = e.target;
-    setDeliveryInfo(prev => ({ ...prev, [name]: value }));
+  const update = (field: keyof DeliveryInfo) => (
+    e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>
+  ) => {
+    const value = e.target.value;
+    setInfo((prev) => ({ ...prev, [field]: value }));
+    if (errors[field]) setErrors((prev) => ({ ...prev, [field]: undefined }));
+  };
+
+  const checkFields = (fields: (keyof DeliveryInfo)[]) => {
+    const all = validateDeliveryInfo(info);
+    const found: FieldErrors = {};
+    for (const f of fields) if (all[f]) found[f] = all[f];
+    setErrors((prev) => ({ ...prev, ...found }));
+    return Object.keys(found).length === 0;
+  };
+
+  const contactDone = Object.keys(validateDeliveryInfo(info)).every((k) => !CONTACT_FIELDS.includes(k as keyof DeliveryInfo));
+  const deliveryDone = contactDone && Object.keys(validateDeliveryInfo(info)).length === 0;
+  const canOpen = (s: Step) => s === "contact" || (s === "delivery" && contactDone) || (s === "payment" && deliveryDone);
+
+  const goToDelivery = () => {
+    if (!checkFields(CONTACT_FIELDS)) return;
+    setStep("delivery");
+  };
+
+  const goToPayment = () => {
+    if (!checkFields(DELIVERY_FIELDS)) return;
+    if (!walletTouched) setWalletNumber(info.phone);
+    setStep("payment");
   };
 
   const handlePlaceOrder = async () => {
+    if (!selected) {
+      setPaymentError("Choose how you'd like to pay.");
+      return;
+    }
     setPlacingOrder(true);
     setPaymentError(null);
     try {
-      // 1) Create a PENDING order on the server (no hosted intent — inline flow).
-      const orderRes = await fetch("/api/payment/create-intent", {
+      const res = await fetch("/api/payment/create-intent", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          items: items.map(item => ({
-            productId: item.id,
-            name: item.name,
-            price: item.price,
-            quantity: item.quantity,
-            image: item.image,
-          })),
-          customerInfo: deliveryInfo,
+          items: items.map((item) => ({ productId: item.id, quantity: item.quantity })),
+          customerInfo: info,
+          paymentMethod: selected.id,
+          walletNumber: selected.type === "wallet" ? walletNumber : undefined,
           sharedToken: sharedToken || undefined,
         }),
       });
-      const orderData = await orderRes.json();
-      if (!orderData.success) {
-        setPaymentError(orderData.error || "Failed to start payment");
+      const data = await res.json();
+      if (!res.ok || !data.success || !data.paymentLink) {
+        if (data.fieldErrors) {
+          setErrors(data.fieldErrors);
+          const firstBad = Object.keys(data.fieldErrors)[0] as keyof DeliveryInfo;
+          setStep(CONTACT_FIELDS.includes(firstBad) ? "contact" : "delivery");
+        }
+        setPaymentError(data.error || "We couldn't start the payment. Please try again.");
+        setPlacingOrder(false);
         return;
       }
-
-      // 2) Open the ModemPay inline (drop-in) modal — charges on-page.
-      if (!window.ModemPayCheckout) {
-        setPaymentError("Payment module is still loading. Please try again in a moment.");
-        return;
-      }
-
-      window.ModemPayCheckout({
-        // Server-calculated total, in dalasi (ModemPay amounts are not in minor units).
-        amount: orderData.amount,
-        currency: "GMD",
-        public_key: MODEMPAY_PUBLIC_KEY,
-        payment_methods: "wallet,card,bank",
-        title: "Maria Hair Co. Order",
-        description: `Payment for ${items.length} item(s)`,
-        customer_email: deliveryInfo.email || undefined,
-        customer_name: deliveryInfo.name || undefined,
-        customer_phone: deliveryInfo.phone || undefined,
-        metadata: { orderId: orderData.orderId },
-        callback: async (transaction: any) => {
-          try {
-            const confirmRes = await fetch("/api/payment/confirm", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                orderId: orderData.orderId,
-                transactionId: transaction?.id || transaction?.payment_intent_id,
-              }),
-            });
-            const confirmData = await confirmRes.json();
-            if (confirmData.success) {
-              clearCart();
-              router.push(`/payment/return?orderId=${orderData.orderId}`);
-            } else {
-              setPaymentError("Payment was not completed. Please try again.");
-            }
-          } catch {
-            setPaymentError("Failed to confirm payment. Please contact support.");
-          } finally {
-            setPlacingOrder(false);
-          }
-        },
-        onClose: (cancelled: boolean) => {
-          if (cancelled) setPlacingOrder(false);
-        },
-      });
-    } catch (error) {
-      setPaymentError("An error occurred. Please try again.");
+      // ModemPay's page shows the approval / SMS code step, then returns to /payment/return.
+      window.location.href = data.paymentLink;
+    } catch {
+      setPaymentError("Something went wrong. Please check your connection and try again.");
       setPlacingOrder(false);
     }
   };
 
+  const stepIndex = STEPS.findIndex((s) => s.key === step);
+
   return (
     <div className="min-h-screen bg-white">
       <div className="max-w-6xl mx-auto px-6 md:px-8 py-8">
-        {/* Breadcrumb + Back */}
         <div className="flex items-center gap-3 mb-8">
           <button
             onClick={() => router.push("/shop")}
@@ -189,169 +234,131 @@ function CheckoutContent() {
           {/* ─── Left: Checkout Form ─── */}
           <div className="lg:col-span-3">
             {/* Step indicators */}
-            <div className="flex items-center gap-0 mb-10 border-b border-[#e8dfd3] pb-4">
-              {[
-                { key: "info" as const, label: "Information" },
-                { key: "shipping" as const, label: "Shipping" },
-                { key: "payment" as const, label: "Payment" },
-              ].map((s, i) => (
-                <div key={s.key} className="flex items-center">
-                  <button
-                    onClick={() => setStep(s.key)}
-                    className={`font-body text-sm transition-colors ${
-                      step === s.key
-                        ? "text-[#533a00] font-semibold"
-                        : "text-[#c4b5a0] hover:text-[#6a5a4a]"
-                    }`}
-                  >
-                    {s.label}
-                  </button>
-                  {i < 2 && <span className="mx-3 text-[#e8dfd3]">/</span>}
-                </div>
-              ))}
-            </div>
+            <ol className="flex items-center mb-10 border-b border-[#e8dfd3] pb-4">
+              {STEPS.map((s, i) => {
+                const done = i < stepIndex;
+                const active = s.key === step;
+                return (
+                  <li key={s.key} className="flex items-center">
+                    <button
+                      onClick={() => canOpen(s.key) && setStep(s.key)}
+                      disabled={!canOpen(s.key)}
+                      className={`flex items-center gap-2 font-body text-sm transition-colors disabled:cursor-not-allowed ${
+                        active ? "text-[#533a00] font-semibold" : done ? "text-[#6a5a4a] hover:text-[#533a00]" : "text-[#c4b5a0]"
+                      }`}
+                    >
+                      <span
+                        className={`w-6 h-6 rounded-full grid place-items-center text-xs border ${
+                          active ? "bg-[#533a00] border-[#533a00] text-white" : done ? "bg-[#c4a35a] border-[#c4a35a] text-white" : "border-[#e8dfd3]"
+                        }`}
+                      >
+                        {done ? <Check className="w-3.5 h-3.5" /> : i + 1}
+                      </span>
+                      {s.label}
+                    </button>
+                    {i < STEPS.length - 1 && <span className="mx-3 sm:mx-5 w-6 sm:w-10 h-px bg-[#e8dfd3]" />}
+                  </li>
+                );
+              })}
+            </ol>
 
-            {/* Step: Information */}
-            {step === "info" && (
-              <div className="space-y-6">
-                <h2 className="font-header font-bold text-[#1a120b] text-xl">Contact Information</h2>
-                <div>
-                  <label className="block text-sm font-body text-[#6a5a4a] mb-1.5">Email</label>
+            {/* Step: Contact */}
+            {step === "contact" && (
+              <div className="space-y-5">
+                <h2 className="font-header font-bold text-[#1a120b] text-xl">Contact details</h2>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <Field label="First name" error={errors.firstName}>
+                    <input autoComplete="given-name" value={info.firstName} onChange={update("firstName")} className={inputClass(errors.firstName)} />
+                  </Field>
+                  <Field label="Last name" error={errors.lastName}>
+                    <input autoComplete="family-name" value={info.lastName} onChange={update("lastName")} className={inputClass(errors.lastName)} />
+                  </Field>
+                </div>
+                <Field label="Email" error={errors.email}>
                   <input
                     type="email"
-                    name="email"
-                    value={deliveryInfo.email}
-                    onChange={handleInputChange}
-                    placeholder="your@email.com"
-                    className="w-full border border-[#e8dfd3] px-4 py-3 font-body text-sm text-[#1a120b] focus:outline-none focus:border-[#533a00] transition-colors placeholder:text-[#c4b5a0]"
+                    autoComplete="email"
+                    value={info.email}
+                    onChange={update("email")}
+                    placeholder="you@example.com"
+                    className={inputClass(errors.email)}
                   />
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-sm font-body text-[#6a5a4a] mb-1.5">First Name</label>
+                  {!errors.email && <p className="mt-1 text-xs text-[#8a7a6a] font-body">We'll send your receipt here.</p>}
+                </Field>
+                <Field label="Phone" error={errors.phone}>
+                  <div className="flex">
+                    <span className="px-3 grid place-items-center border border-r-0 border-[#e8dfd3] bg-[#faf7f2] text-sm text-[#6a5a4a] font-body">+220</span>
                     <input
-                      type="text"
-                      name="name"
-                      value={deliveryInfo.name.split(" ")[0] || ""}
-                      onChange={(e) => {
-                        const parts = deliveryInfo.name.split(" ");
-                        const newName = parts.length > 1 
-                          ? parts[0] + " " + e.target.value
-                          : e.target.value + " " + parts[1];
-                        setDeliveryInfo(prev => ({ ...prev, name: e.target.value + " " + (parts[1] || "") }));
-                      }}
-                      placeholder="First name"
-                      className="w-full border border-[#e8dfd3] px-4 py-3 font-body text-sm text-[#1a120b] focus:outline-none focus:border-[#533a00] transition-colors placeholder:text-[#c4b5a0]"
+                      type="tel"
+                      inputMode="numeric"
+                      autoComplete="tel-national"
+                      value={info.phone}
+                      onChange={update("phone")}
+                      placeholder="7000000"
+                      className={inputClass(errors.phone)}
                     />
                   </div>
-                  <div>
-                    <label className="block text-sm font-body text-[#6a5a4a] mb-1.5">Last Name</label>
-                    <input
-                      type="text"
-                      value={deliveryInfo.name.split(" ")[1] || ""}
-                      onChange={(e) => {
-                        const parts = deliveryInfo.name.split(" ");
-                        setDeliveryInfo(prev => ({ ...prev, name: (parts[0] || "") + " " + e.target.value }));
-                      }}
-                      placeholder="Last name"
-                      className="w-full border border-[#e8dfd3] px-4 py-3 font-body text-sm text-[#1a120b] focus:outline-none focus:border-[#533a00] transition-colors placeholder:text-[#c4b5a0]"
-                    />
-                  </div>
-                </div>
-                <div>
-                  <label className="block text-sm font-body text-[#6a5a4a] mb-1.5">Phone</label>
-                  <input
-                    type="tel"
-                    name="phone"
-                    value={deliveryInfo.phone}
-                    onChange={handleInputChange}
-                    placeholder="+1 (555) 000-0000"
-                    className="w-full border border-[#e8dfd3] px-4 py-3 font-body text-sm text-[#1a120b] focus:outline-none focus:border-[#533a00] transition-colors placeholder:text-[#c4b5a0]"
-                  />
-                </div>
+                  {!errors.phone && <p className="mt-1 text-xs text-[#8a7a6a] font-body">For delivery updates.</p>}
+                </Field>
                 <button
-                  onClick={() => setStep("shipping")}
+                  onClick={goToDelivery}
                   className="w-full sm:w-auto px-8 py-3.5 bg-[#533a00] text-white text-xs uppercase tracking-wider font-semibold hover:bg-[#3d2b1f] transition-colors"
                 >
-                  Continue to Shipping
+                  Continue to Delivery
                 </button>
               </div>
             )}
 
-            {/* Step: Shipping */}
-            {step === "shipping" && (
-              <div className="space-y-6">
-                <h2 className="font-header font-bold text-[#1a120b] text-xl">Shipping Address</h2>
-                <div>
-                  <label className="block text-sm font-body text-[#6a5a4a] mb-1.5">Address</label>
+            {/* Step: Delivery */}
+            {step === "delivery" && (
+              <div className="space-y-5">
+                <h2 className="font-header font-bold text-[#1a120b] text-xl">Delivery address</h2>
+                <Field label="Street / compound" error={errors.address}>
                   <input
-                    type="text"
-                    name="address"
-                    value={deliveryInfo.address}
-                    onChange={handleInputChange}
-                    placeholder="Street address"
-                    className="w-full border border-[#e8dfd3] px-4 py-3 font-body text-sm text-[#1a120b] focus:outline-none focus:border-[#533a00] transition-colors placeholder:text-[#c4b5a0]"
+                    autoComplete="street-address"
+                    value={info.address}
+                    onChange={update("address")}
+                    placeholder="e.g. 12 Kairaba Avenue"
+                    className={inputClass(errors.address)}
                   />
-                </div>
-                <div>
-                  <label className="block text-sm font-body text-[#6a5a4a] mb-1.5">Apartment / Suite (optional)</label>
-                  <input
-                    type="text"
-                    name="apartment"
-                    value={deliveryInfo.apartment}
-                    onChange={handleInputChange}
-                    placeholder="Apt, unit, etc."
-                    className="w-full border border-[#e8dfd3] px-4 py-3 font-body text-sm text-[#1a120b] focus:outline-none focus:border-[#533a00] transition-colors placeholder:text-[#c4b5a0]"
-                  />
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  <div>
-                    <label className="block text-sm font-body text-[#6a5a4a] mb-1.5">City</label>
+                </Field>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <Field label="Town / area" error={errors.town}>
                     <input
-                      type="text"
-                      name="city"
-                      value={deliveryInfo.city}
-                      onChange={handleInputChange}
-                      placeholder="City"
-                      className="w-full border border-[#e8dfd3] px-4 py-3 font-body text-sm text-[#1a120b] focus:outline-none focus:border-[#533a00] transition-colors placeholder:text-[#c4b5a0]"
+                      autoComplete="address-level2"
+                      value={info.town}
+                      onChange={update("town")}
+                      placeholder="e.g. Serrekunda"
+                      className={inputClass(errors.town)}
                     />
-                  </div>
-                  <div>
-                    <label className="block text-sm font-body text-[#6a5a4a] mb-1.5">State</label>
-                    <select 
-                      name="state"
-                      value={deliveryInfo.state}
-                      onChange={handleInputChange}
-                      className="w-full border border-[#e8dfd3] px-4 py-3 font-body text-sm text-[#1a120b] focus:outline-none focus:border-[#533a00] transition-colors bg-white appearance-none"
-                    >
-                      <option value="">Select state</option>
-                      <option value="CA">CA</option>
-                      <option value="NY">NY</option>
-                      <option value="TX">TX</option>
-                      <option value="FL">FL</option>
+                  </Field>
+                  <Field label="Region" error={errors.region}>
+                    <select value={info.region} onChange={update("region")} className={inputClass(errors.region)}>
+                      <option value="">Select region</option>
+                      {GAMBIA_REGIONS.map((r) => (
+                        <option key={r} value={r}>{r}</option>
+                      ))}
                     </select>
-                  </div>
-                  <div>
-                    <label className="block text-sm font-body text-[#6a5a4a] mb-1.5">ZIP Code</label>
-                    <input
-                      type="text"
-                      name="zip"
-                      value={deliveryInfo.zip}
-                      onChange={handleInputChange}
-                      placeholder="ZIP"
-                      className="w-full border border-[#e8dfd3] px-4 py-3 font-body text-sm text-[#1a120b] focus:outline-none focus:border-[#533a00] transition-colors placeholder:text-[#c4b5a0]"
-                    />
-                  </div>
+                  </Field>
                 </div>
+                <Field label="Landmark or delivery notes" optional>
+                  <textarea
+                    rows={2}
+                    value={info.landmark}
+                    onChange={update("landmark")}
+                    placeholder="e.g. Opposite the mosque, blue gate"
+                    className={inputClass()}
+                  />
+                </Field>
                 <div className="flex items-center gap-4">
                   <button
-                    onClick={() => setStep("info")}
+                    onClick={() => setStep("contact")}
                     className="px-6 py-3 border border-[#e8dfd3] text-[#6a5a4a] text-xs uppercase tracking-wider font-semibold hover:bg-[#faf7f2] transition-colors"
                   >
                     Back
                   </button>
                   <button
-                    onClick={() => setStep("payment")}
+                    onClick={goToPayment}
                     className="px-8 py-3.5 bg-[#533a00] text-white text-xs uppercase tracking-wider font-semibold hover:bg-[#3d2b1f] transition-colors"
                   >
                     Continue to Payment
@@ -360,90 +367,116 @@ function CheckoutContent() {
               </div>
             )}
 
-            {/* Step: Payment - Shows delivery info summary with Place Order button */}
+            {/* Step: Payment */}
             {step === "payment" && (
               <div className="space-y-6">
-                <h2 className="font-header font-bold text-[#1a120b] text-xl">Payment & Delivery</h2>
-                
-                {/* Delivery Information Summary */}
-                <div className="bg-[#faf7f2] border border-[#e8dfd3] p-5">
-                  <h3 className="font-header font-semibold text-[#1a120b] mb-4">Delivery Information</h3>
-                  
-                  <div className="space-y-3">
-                    <div>
-                      <span className="font-body text-sm text-[#6a5a4a] font-semibold">Name:</span>
-                      <span className="font-body text-sm text-[#1a120b] ml-2">{deliveryInfo.name || "Not entered"}</span>
-                    </div>
-                    <div>
-                      <span className="font-body text-sm text-[#6a5a4a] font-semibold">Email:</span>
-                      <span className="font-body text-sm text-[#1a120b] ml-2">{deliveryInfo.email || "Not entered"}</span>
-                    </div>
-                    <div>
-                      <span className="font-body text-sm text-[#6a5a4a] font-semibold">Phone:</span>
-                      <span className="font-body text-sm text-[#1a120b] ml-2">{deliveryInfo.phone || "Not entered"}</span>
-                    </div>
-                    <div>
-                      <span className="font-body text-sm text-[#6a5a4a] font-semibold">Address:</span>
-                      <span className="font-body text-sm text-[#1a120b] ml-2">
-                        {deliveryInfo.address ? `${deliveryInfo.address}, ${deliveryInfo.city}, ${deliveryInfo.state} ${deliveryInfo.zip}` : "Not entered"}
-                      </span>
-                    </div>
+                {/* Delivery summary */}
+                <div className="border border-[#e8dfd3] divide-y divide-[#e8dfd3] text-sm font-body">
+                  <div className="flex gap-4 p-4">
+                    <span className="w-20 shrink-0 text-[#8a7a6a]">Contact</span>
+                    <span className="flex-1 text-[#1a120b] break-words">
+                      {info.firstName} {info.lastName} · {info.email} · +220 {info.phone}
+                    </span>
+                    <button onClick={() => setStep("contact")} className="text-[#8a6a2a] underline underline-offset-2">Edit</button>
+                  </div>
+                  <div className="flex gap-4 p-4">
+                    <span className="w-20 shrink-0 text-[#8a7a6a]">Deliver to</span>
+                    <span className="flex-1 text-[#1a120b] break-words">
+                      {info.address}, {info.town}, {info.region}
+                      {info.landmark && <span className="block text-[#8a7a6a]">{info.landmark}</span>}
+                    </span>
+                    <button onClick={() => setStep("delivery")} className="text-[#8a6a2a] underline underline-offset-2">Edit</button>
                   </div>
                 </div>
 
-                {/* Inline payment — the ModemPay drop-in modal handles method
-                    selection (wallet/card/bank) on-page via the button below. */}
-                <div className="bg-[#faf7f2] border border-[#e8dfd3] p-5">
-                  <h3 className="font-header font-semibold text-[#1a120b] mb-2">Pay with ModemPay</h3>
-                  <p className="font-body text-sm text-[#6a5a4a]">
-                    You'll complete payment securely in the ModemPay popup
-                    (Wave, AfriMoney, card, or bank) without leaving this page.
-                  </p>
+                <div>
+                  <h2 className="font-header font-bold text-[#1a120b] text-xl mb-1">Payment method</h2>
+                  <p className="font-body text-sm text-[#6a5a4a] mb-4">Choose how you'd like to pay.</p>
+
+                  <div role="radiogroup" aria-label="Payment method" className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                    {methods.map((m) => {
+                      const isSelected = method === m.id;
+                      return (
+                        <button
+                          key={m.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={isSelected}
+                          onClick={() => {
+                            setMethod(m.id);
+                            setPaymentError(null);
+                          }}
+                          className={`relative flex flex-col items-center justify-center gap-2.5 p-4 border transition-all ${
+                            isSelected
+                              ? "border-[#533a00] bg-[#faf7f2] ring-1 ring-[#533a00]"
+                              : "border-[#e8dfd3] hover:border-[#c4a35a]"
+                          }`}
+                        >
+                          {isSelected && (
+                            <span className="absolute top-2 right-2 w-5 h-5 rounded-full bg-[#533a00] grid place-items-center">
+                              <Check className="w-3 h-3 text-white" />
+                            </span>
+                          )}
+                          <span className="flex gap-1.5">
+                            {m.logos.map((src) => (
+                              <Image
+                                key={src}
+                                src={src}
+                                alt=""
+                                width={44}
+                                height={44}
+                                className="w-11 h-11 rounded-lg border border-[#e8dfd3] object-contain"
+                              />
+                            ))}
+                          </span>
+                          <span className="font-body text-sm font-semibold text-[#1a120b]">{m.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
 
-                {paymentError && (
-                  <div className="p-3 text-sm bg-red-50 border border-red-200 text-red-700">
-                    {paymentError}
+                {selected && (
+                  <div className="bg-[#faf7f2] border border-[#e8dfd3] p-5 space-y-3">
+                    {selected.type === "wallet" ? (
+                      <Field label={`${selected.label} number to charge`}>
+                        <div className="flex">
+                          <span className="px-3 grid place-items-center border border-r-0 border-[#e8dfd3] bg-white text-sm text-[#6a5a4a] font-body">+220</span>
+                          <input
+                            type="tel"
+                            inputMode="numeric"
+                            value={walletNumber}
+                            onChange={(e) => {
+                              setWalletTouched(true);
+                              setWalletNumber(e.target.value);
+                            }}
+                            placeholder="7000000"
+                            className={inputClass()}
+                          />
+                        </div>
+                      </Field>
+                    ) : null}
+                    <p className="font-body text-sm text-[#6a5a4a]">{selected.hint}</p>
                   </div>
                 )}
 
-                {/* Order Totals */}
-                {/* <div className="bg-[#faf7f2] border border-[#e8dfd3] p-5">
-                  <h3 className="font-header font-semibold text-[#1a120b] mb-4">Order Summary</h3>
-                  
-                  <div className="space-y-3 border-t border-[#e8dfd3] pt-4">
-                    <div className="flex items-center justify-between">
-                      <span className="font-body text-sm text-[#6a5a4a]">Subtotal</span>
-                      <span className="font-body text-sm text-[#1a120b]">D{subtotal.toFixed(2)}</span>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span className="font-body text-sm text-[#6a5a4a]">Shipping</span>
-                      <span className="font-body text-sm text-[#1a120b]">
-                        {shipping === 0 ? (
-                          <span className="text-green-600 font-semibold">FREE</span>
-                        ) : (
-                          `D${shipping.toFixed(2)}`
-                        )}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span className="font-body text-sm text-[#6a5a4a]">Tax (8%)</span>
-                      <span className="font-body text-sm text-[#1a120b]">D{tax.toFixed(2)}</span>
-                    </div>
-                    <div className="border-t border-[#e8dfd3] pt-3 flex items-center justify-between">
-                      <span className="font-header font-bold text-[#1a120b]">Total</span>
-                      <span className="font-header font-bold text-[#533a00] text-xl">D{total.toFixed(2)}</span>
-                    </div>
-                  </div>
-                </div> */}
+                {paymentError && (
+                  <div className="p-3 text-sm bg-red-50 border border-red-200 text-red-700 font-body">{paymentError}</div>
+                )}
 
                 <button
                   onClick={handlePlaceOrder}
-                  disabled={placingOrder}
-                  className="w-full py-3.5 bg-[#533a00] text-white text-xs uppercase tracking-wider font-semibold hover:bg-[#3d2b1f] transition-colors disabled:opacity-50"
+                  disabled={placingOrder || !items.length}
+                  className="w-full py-4 bg-[#533a00] text-white text-xs uppercase tracking-wider font-semibold hover:bg-[#3d2b1f] transition-colors disabled:opacity-50 flex items-center justify-center gap-2"
                 >
-                  {placingOrder ? "Processing..." : `Place Order — D${total.toFixed(2)}`}
+                  <Lock className="w-3.5 h-3.5" />
+                  {placingOrder
+                    ? "Starting payment…"
+                    : `Pay ${formatPrice(total)}${selected ? ` with ${selected.label}` : ""}`}
                 </button>
+                <p className="text-center text-xs text-[#8a7a6a] font-body">
+                  Payments are processed securely by ModemPay.
+                </p>
               </div>
             )}
           </div>
@@ -453,51 +486,43 @@ function CheckoutContent() {
             <div className="bg-[#faf7f2] border border-[#e8dfd3] p-6 md:p-8 sticky top-28">
               <h2 className="font-header font-bold text-[#1a120b] text-lg mb-6">Order Summary</h2>
 
-              {/* Items */}
               <div className="space-y-4 mb-6 max-h-64 overflow-y-auto">
                 {items.map((item) => (
                   <div key={item.id} className="flex gap-3">
                     <div className="w-16 h-20 shrink-0 bg-[#f5f0eb] overflow-hidden">
                       <img src={item.image} alt={item.name} className="w-full h-full object-cover" />
                     </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-start justify-between">
-                        <div>
-                          <h3 className="font-header font-bold text-[#1a120b] text-sm">{item.name}</h3>
-                          <p className="text-[#8a7a6a] text-xs font-body">Qty: {item.quantity}</p>
-                        </div>
-                        <p className="font-header font-bold text-[#533a00] text-sm shrink-0">
-                          D{(item.price * item.quantity).toFixed(2)}
-                        </p>
+                    <div className="flex-1 min-w-0 flex items-start justify-between gap-2">
+                      <div>
+                        <h3 className="font-header font-bold text-[#1a120b] text-sm">{item.name}</h3>
+                        <p className="text-[#8a7a6a] text-xs font-body">Qty: {item.quantity}</p>
                       </div>
+                      <p className="font-header font-bold text-[#533a00] text-sm shrink-0">
+                        {formatPrice(item.price * item.quantity)}
+                      </p>
                     </div>
                   </div>
                 ))}
               </div>
 
-              {/* Totals */}
               <div className="space-y-3 border-t border-[#e8dfd3] pt-5">
                 <div className="flex items-center justify-between">
                   <span className="font-body text-sm text-[#6a5a4a]">Subtotal</span>
-                  <span className="font-body text-sm text-[#1a120b]">D{subtotal.toFixed(2)}</span>
+                  <span className="font-body text-sm text-[#1a120b]">{formatPrice(subtotal)}</span>
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="font-body text-sm text-[#6a5a4a]">Shipping</span>
                   <span className="font-body text-sm text-[#1a120b]">
-                    {shipping === 0 ? (
-                      <span className="text-green-600 font-semibold">FREE</span>
-                    ) : (
-                      `D${shipping.toFixed(2)}`
-                    )}
+                    {shipping === 0 ? <span className="text-green-600 font-semibold">FREE</span> : formatPrice(shipping)}
                   </span>
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="font-body text-sm text-[#6a5a4a]">Tax (8%)</span>
-                  <span className="font-body text-sm text-[#1a120b]">D{tax.toFixed(2)}</span>
+                  <span className="font-body text-sm text-[#1a120b]">{formatPrice(tax)}</span>
                 </div>
                 <div className="border-t border-[#e8dfd3] pt-3 flex items-center justify-between">
                   <span className="font-header font-bold text-[#1a120b]">Total</span>
-                  <span className="font-header font-bold text-[#533a00] text-xl">D{total.toFixed(2)}</span>
+                  <span className="font-header font-bold text-[#533a00] text-xl">{formatPrice(total)}</span>
                 </div>
               </div>
             </div>

@@ -3,17 +3,20 @@
 import { useEffect, useState, Suspense } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { useCart } from "@/context/cart-context";
-import { useSession } from "next-auth/react";
+import { formatPrice } from "@/lib/pricing";
 
 function PaymentReturnContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const { items, clearCart } = useCart();
-  const [status, setStatus] = useState<"loading" | "success" | "failed">("loading");
+  const [status, setStatus] = useState<"loading" | "pending" | "success" | "failed">("loading");
   const [orderDetails, setOrderDetails] = useState<any>(null);
-  
 
   useEffect(() => {
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let attempts = 0;
+
     const verifyPayment = async () => {
       const orderId = searchParams.get("orderId");
       const reference =
@@ -32,28 +35,53 @@ function PaymentReturnContent() {
           : `transactionId=${encodeURIComponent(reference!)}`;
         const res = await fetch(`/api/payment/verify?${query}`);
         const data = await res.json();
+        if (cancelled) return;
 
         if (res.ok && data.success) {
           setStatus("success");
           setOrderDetails(data.order);
           clearCart();
+        } else if (res.ok && data.pending && attempts < 20) {
+          // Wallet approvals can take a moment — keep checking for ~1 minute.
+          attempts++;
+          setStatus("pending");
+          timer = setTimeout(verifyPayment, 3000);
         } else {
-          setStatus("failed");
+          setStatus(data.pending ? "pending" : "failed");
         }
       } catch (error) {
-        setStatus("failed");
+        if (!cancelled) setStatus("failed");
       }
     };
 
     verifyPayment();
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+    };
   }, [searchParams, clearCart]);
 
-  if (status === "loading") {
+  if (status === "loading" || status === "pending") {
     return (
       <div className="min-h-screen flex items-center justify-center bg-white">
-        <div className="text-center">
+        <div className="text-center max-w-sm px-6">
           <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-[#533a00] mx-auto mb-4"></div>
-          <p className="text-[#6a5a4a] font-body">Verifying your payment...</p>
+          <p className="text-[#1a120b] font-body font-semibold mb-1">
+            {status === "pending" ? "Waiting for your payment…" : "Verifying your payment…"}
+          </p>
+          {status === "pending" && (
+            <p className="text-[#6a5a4a] font-body text-sm">
+              If you haven't yet, approve the payment on your phone. This page updates on its own.
+            </p>
+          )}
+          {status === "pending" && (
+            <button
+              onClick={() => window.location.reload()}
+              className="mt-6 px-6 py-3 border border-[#e8dfd3] text-[#533a00] text-xs uppercase tracking-wider font-semibold hover:bg-[#faf7f2] transition-colors"
+            >
+              Check again
+            </button>
+          )}
         </div>
       </div>
     );
@@ -75,7 +103,7 @@ function PaymentReturnContent() {
           {orderDetails && (
             <div className="bg-[#faf7f2] border border-[#e8dfd3] p-4 mb-6 text-left">
               <p className="font-body text-sm text-[#6a5a4a] mb-2">Order #{orderDetails.id}</p>
-              <p className="font-body text-sm text-[#6a5a4a]">Total: ${orderDetails.total}</p>
+              <p className="font-body text-sm text-[#6a5a4a]">Total: {formatPrice(Number(orderDetails.total))}</p>
             </div>
           )}
           <button

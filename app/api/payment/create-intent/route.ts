@@ -2,29 +2,36 @@ import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { calculateTotals } from "@/lib/pricing";
+import { modempay } from "@/lib/modempay";
+import {
+  PAYMENT_METHODS,
+  isPaymentMethodId,
+  normalizeGambianNumber,
+  validateDeliveryInfo,
+  type DeliveryInfo,
+} from "@/lib/payment-methods";
 
 /**
- * Creates a PENDING order for the inline (client-side) ModemPay flow.
+ * Creates a PENDING order and a ModemPay payment for it, then returns the
+ * ModemPay `paymentLink` the browser must redirect to.
  *
- * With inline payments the actual charge happens in the browser via the
- * `ModemPayCheckout` drop-in modal (using the public key). The server only
- * records the order so it can be marked PAID once the payment is verified
- * (inline callback → /api/payment/confirm, or the ModemPay webhook).
+ * - Wallets (Wave, Afrimoney, QMoney, APS, Yonna) use ModemPay's direct charge:
+ *   we pass `network` + `account_number`, so the charge starts immediately and
+ *   the customer only approves it (or enters an SMS code) on ModemPay's page.
+ * - Card sends the customer to ModemPay's page limited to cards.
  *
- * Prices and the total are always recalculated from the database — anything
- * the browser sends about money is ignored. The returned `amount` is what the
- * checkout modal must charge.
+ * ModemPay then redirects to /payment/return?orderId=…, which verifies the
+ * payment server-side; the webhook is the backup if the customer never returns.
  *
- * Signed-in customers can always check out. Without an account, checkout is
- * allowed only when paying for a valid shared-cart link (`sharedToken`), e.g. a
- * partner buying a cart that was sent to them. That order is attached to the
- * account of the person who shared the cart, if they have one.
+ * Prices and the total are always recalculated from the database. Signed-in
+ * customers can always check out; without an account, only when paying for a
+ * valid shared-cart link (the order is attached to the sharer's account).
  */
 export async function POST(request: Request) {
   try {
     const session = await auth();
     const body = await request.json();
-    const { items, customerInfo, sharedToken } = body;
+    const { items, customerInfo, sharedToken, paymentMethod, walletNumber } = body ?? {};
 
     let userId: string | null = session?.user?.id ?? null;
 
@@ -35,17 +42,7 @@ export async function POST(request: Request) {
           : null;
 
       if (!shared || shared.expiresAt < new Date()) {
-        return NextResponse.json(
-          { error: "Please sign in to place an order" },
-          { status: 401 }
-        );
-      }
-
-      if (!customerInfo?.email) {
-        return NextResponse.json(
-          { error: "An email address is required to place an order" },
-          { status: 400 }
-        );
+        return NextResponse.json({ error: "Please sign in to place an order" }, { status: 401 });
       }
 
       if (shared.userEmail) {
@@ -57,11 +54,33 @@ export async function POST(request: Request) {
       }
     }
 
-    if (!Array.isArray(items) || items.length === 0) {
+    const info = (customerInfo ?? {}) as Partial<DeliveryInfo>;
+    const fieldErrors = validateDeliveryInfo(info);
+    if (Object.keys(fieldErrors).length) {
       return NextResponse.json(
-        { error: "Invalid request: items are required" },
+        { error: "Please check your delivery details", fieldErrors },
         { status: 400 }
       );
+    }
+
+    if (!isPaymentMethodId(paymentMethod)) {
+      return NextResponse.json({ error: "Choose a payment method" }, { status: 400 });
+    }
+    const method = PAYMENT_METHODS.find((m) => m.id === paymentMethod)!;
+
+    let accountNumber: string | undefined;
+    if (method.type === "wallet") {
+      accountNumber = normalizeGambianNumber(String(walletNumber ?? "")) ?? undefined;
+      if (!accountNumber) {
+        return NextResponse.json(
+          { error: `Enter the ${method.label} number to charge (7 digits)` },
+          { status: 400 }
+        );
+      }
+    }
+
+    if (!Array.isArray(items) || items.length === 0) {
+      return NextResponse.json({ error: "Your cart is empty" }, { status: 400 });
     }
 
     const quantities = new Map<string, number>();
@@ -87,26 +106,30 @@ export async function POST(request: Request) {
 
     for (const p of products) {
       if (p.stockQty < quantities.get(p.id)!) {
-        return NextResponse.json(
-          { error: `Not enough stock for ${p.name}` },
-          { status: 400 }
-        );
+        return NextResponse.json({ error: `Not enough stock for ${p.name}` }, { status: 400 });
       }
     }
 
-    const subtotal = products.reduce(
-      (sum, p) => sum + Number(p.price) * quantities.get(p.id)!,
-      0
-    );
+    const subtotal = products.reduce((sum, p) => sum + Number(p.price) * quantities.get(p.id)!, 0);
     const { total } = calculateTotals(subtotal);
+
+    const name = `${info.firstName!.trim()} ${info.lastName!.trim()}`;
+    const email = info.email!.trim().toLowerCase();
+    const phone = normalizeGambianNumber(info.phone!)!;
 
     const order = await prisma.order.create({
       data: {
         userId,
-        customerName: customerInfo?.name || session?.user?.name || "Customer",
-        customerEmail: customerInfo?.email || session?.user?.email || "",
-        customerPhone: customerInfo?.phone || null,
-        address: customerInfo || {},
+        customerName: name,
+        customerEmail: email,
+        customerPhone: phone,
+        address: {
+          address: info.address!.trim(),
+          town: info.town!.trim(),
+          region: info.region!.trim(),
+          landmark: info.landmark?.trim() || null,
+          paymentMethod: method.id,
+        },
         total,
         status: "PENDING_PAYMENT",
         items: {
@@ -121,16 +144,53 @@ export async function POST(request: Request) {
       },
     });
 
-    return NextResponse.json({
-      success: true,
-      orderId: order.id,
-      amount: total,
-    });
+    const origin = new URL(request.url).origin;
+    const cancelParams = new URLSearchParams({ cancelled: "1" });
+    if (typeof sharedToken === "string") cancelParams.set("shared", sharedToken);
+
+    try {
+      const intent = await modempay.paymentIntents.create({
+        amount: total,
+        currency: "GMD",
+        title: "Mariéa Hair Co. order",
+        description: `Order ${order.id} · ${products.length} item(s)`,
+        customer_name: name,
+        customer_email: email,
+        customer_phone: phone,
+        metadata: { orderId: order.id },
+        return_url: `${origin}/payment/return?orderId=${order.id}`,
+        cancel_url: `${origin}/checkout?${cancelParams}`,
+        ...(method.type === "wallet"
+          ? { network: method.id, account_number: accountNumber }
+          : { payment_methods: ["card"] }),
+      });
+
+      const data = intent.data as typeof intent.data & { payment_intent_id?: string };
+      const intentId = data.payment_intent_id || data.id;
+
+      await prisma.order.update({ where: { id: order.id }, data: { paymentRef: intentId } });
+
+      return NextResponse.json({
+        success: true,
+        orderId: order.id,
+        amount: total,
+        paymentLink: data.payment_link,
+      });
+    } catch (error) {
+      // Don't leave an order behind that can never be paid.
+      await prisma.order.update({ where: { id: order.id }, data: { status: "CANCELED" } });
+      console.error("ModemPay payment creation failed:", error);
+      return NextResponse.json(
+        {
+          error: `We couldn't start the ${method.label} payment. ${
+            (error as Error)?.message || "Please try another method."
+          }`,
+        },
+        { status: 502 }
+      );
+    }
   } catch (error) {
     console.error("Order creation error:", error);
-    return NextResponse.json(
-      { error: "Failed to create order" },
-      { status: 500 }
-    );
+    return NextResponse.json({ error: "Failed to create order" }, { status: 500 });
   }
 }
