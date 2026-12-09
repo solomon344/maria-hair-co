@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { verifyTransaction } from "@/lib/modempay";
 import { markOrderPaid, type ModemPayRecord } from "@/lib/orders";
 import { prisma } from "@/lib/prisma";
+import { getReceipt } from "@/lib/receipt";
 
 /**
  * Used by /payment/return to show the outcome of a payment.
@@ -100,6 +101,9 @@ export async function GET(request: Request) {
       pending: !isPaid && !failed,
       status: paymentStatus ?? order.status,
       order: { ...order, total: Number(order.total) },
+      // Shown on the "payment successful" page. Only for paid orders; the order
+      // id in the link is long and random, like the one in a receipt email.
+      receipt: isPaid ? await getReceipt(order.id) : null,
     });
   } catch (error) {
     console.error("Payment verification error:", error);
