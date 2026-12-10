@@ -170,9 +170,34 @@ function PaymentReturnContent() {
 
   if (status === "success") {
     return (
-      <div className="min-h-screen bg-[#faf7f2] py-12 px-4 sm:px-6">
-        <div className="max-w-2xl mx-auto">
-          <div className="text-center mb-8">
+      <div className="min-h-screen bg-[#faf7f2] py-12 px-4 sm:px-6 print:min-h-0 print:bg-white print:p-0">
+        {/* Print only the receipt: hide the site chrome (announcement, navbar,
+            footer) and drop the page margin so the browser doesn't add its own
+            URL/date header and footer. */}
+        <style>{`
+          @media print {
+            @page { size: A4; margin: 0; }
+            body * { visibility: hidden !important; }
+            #print-receipt, #print-receipt * { visibility: visible !important; }
+            #print-receipt { position: absolute; inset: 0 auto auto 0; width: 100%; padding: 14mm 16mm; background: #fff; }
+            #print-receipt * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+            #print-receipt li { break-inside: avoid; }
+          }
+        `}</style>
+        <div id="print-receipt" className="max-w-2xl mx-auto print:max-w-none">
+          {/* Brand header, only on paper (the site navbar is hidden when printing). */}
+          <div className="hidden print:flex items-center justify-between border-b border-[#e8dfd3] pb-5 mb-6">
+            <div className="flex items-center gap-3">
+              <img src="/icon-512.png" alt="" className="w-14 h-14" />
+              <div>
+                <p className="font-header text-xl text-[#1a120b]">Mariéa <em className="text-[#8a6a2a]">Hair Co.</em></p>
+                <p className="font-body text-xs text-[#8a7a6a]">info@mariahairco.com</p>
+              </div>
+            </div>
+            <p className="font-header text-2xl text-[#1a120b]">Receipt</p>
+          </div>
+
+          <div className="text-center mb-8 print:hidden">
             <div className="w-14 h-14 bg-[#533a00] rounded-full flex items-center justify-center mx-auto mb-5">
               <Check className="w-7 h-7 text-white" strokeWidth={2.5} />
             </div>

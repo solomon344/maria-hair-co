@@ -80,11 +80,13 @@ export async function GET(_request: Request, { params }: { params: Promise<{ ord
     .totals .row.grand span:first-child { color:var(--ink); }
     footer { margin-top:44px; padding-top:22px; border-top:1px solid var(--line); display:flex; justify-content:space-between; gap:24px; font-size:12px; color:var(--muted); }
     footer .thanks { font-size:16px; color:var(--brown); font-style:italic; }
-    @page { size:A4; margin:14mm; }
+    /* margin:0 stops the browser adding its own header/footer (URL, date, title);
+       the sheet's padding provides the real margin instead. */
+    @page { size:A4; margin:0; }
     @media print {
       body { background:#fff; }
       .toolbar { display:none; }
-      .sheet { margin:0; max-width:none; box-shadow:none; padding:0; border-top:none; }
+      .sheet { margin:0; max-width:none; box-shadow:none; padding:14mm 16mm; border-top:none; }
       tr, .product { break-inside:avoid; }
     }
   </style>
