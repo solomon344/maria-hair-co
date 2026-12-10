@@ -197,7 +197,7 @@ export function CartDrawer() {
                 onClick={handleCheckout}
                 className="w-full py-3.5 bg-[#533a00] text-white text-xs uppercase tracking-wider font-semibold hover:bg-[#3d2b1f] transition-colors"
               >
-                Checkout — ${subtotal.toFixed(2)}
+                Checkout — D{subtotal.toFixed(2)}
               </button>
               {!shouldHideShareButton && (
                 <button

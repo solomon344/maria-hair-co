@@ -175,7 +175,8 @@ export async function POST(request: Request) {
         title: "Mariéa Hair Co. order",
         description: `Order ${order.id} · ${products.length} item(s)`,
         customer_name: name,
-        customer_email: email,
+        // No customer_email: ModemPay emails its own receipt to that address, and
+        // we send our branded receipt instead (lib/order-emails.ts).
         customer_phone: phone,
         metadata: { orderId: order.id },
         return_url: `${origin}/payment/return?orderId=${order.id}`,

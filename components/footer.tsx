@@ -33,10 +33,15 @@ export const Footer = () => {
           <div>
             <h4 className="text-sm uppercase tracking-widest font-semibold mb-4 text-[#a0896e]">Support</h4>
             <ul className="space-y-3">
-              {["Contact Us", "Shipping & Returns", "FAQ", "Privacy Policy"].map((link) => (
-                <li key={link}>
-                  <a href="#" className="text-[#c4b5a0] hover:text-white transition-colors duration-200 font-light">
-                    {link}
+              {[
+                { label: "Contact Us", href: "mailto:info@mariahairco.com" },
+                { label: "Shipping & Delivery", href: "/faq#delivery" },
+                { label: "FAQ", href: "/faq" },
+                { label: "Privacy Policy", href: "/privacy" },
+              ].map((link) => (
+                <li key={link.label}>
+                  <a href={link.href} className="text-[#c4b5a0] hover:text-white transition-colors duration-200 font-light">
+                    {link.label}
                   </a>
                 </li>
               ))}
