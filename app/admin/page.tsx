@@ -4,9 +4,10 @@ import { useState, useEffect, useCallback } from "react";
 import { slugify } from "@/lib/slug";
 import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
-import { ShoppingBag, Users, Mail, Printer, ArrowLeft, Send, Box, Plus, Trash2, Check, ChevronDown, Upload, X, Tags, PlusCircle, TicketPercent, Megaphone } from "lucide-react";
+import { ShoppingBag, Users, Mail, ArrowLeft, Send, Box, Plus, Trash2, Check, ChevronDown, Upload, X, Tags, PlusCircle, TicketPercent, Megaphone } from "lucide-react";
 import { CouponsPanel } from "@/components/admin/coupons-panel";
 import { AnnouncementsPanel } from "@/components/admin/announcements-panel";
+import { OrderList, type OrderStatus } from "@/components/orders/order-list";
 import { useEdgeStore } from "@/lib/edgestore";
 
 type AdminTab = "orders" | "users" | "products" | "categories" | "coupons" | "announcements" | "email";
@@ -157,8 +158,18 @@ export default function AdminPage() {
     }
   };
 
-  const handlePrintOrder = (orderId: string) => {
-    window.open(`/api/admin/orders/${orderId}/print`, "_blank");
+  const updateOrderStatus = async (id: string, status: OrderStatus) => {
+    const res = await fetch("/api/admin/orders", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id, status }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      alert(data.error || "Couldn't update the order.");
+      return;
+    }
+    setOrders((prev) => prev.map((o) => (o.id === id ? data.order : o)));
   };
 
   const handleSendEmail = async (e: React.FormEvent) => {
@@ -562,48 +573,7 @@ The Mariéa Hair Co. Team`,
         {activeTab === "orders" && (
           <div>
             <h2 className="text-xl font-header font-bold text-[#1a120b] mb-6">Order Management</h2>
-            {loading ? (
-              <p className="text-sm text-[#6a5a4a]">Loading orders...</p>
-            ) : orders.length === 0 ? (
-              <p className="text-sm text-[#6a5a4a]">No orders yet.</p>
-            ) : (
-              <div className="space-y-4">
-                {orders.map((order: any) => (
-                  <div key={order.id} className="border border-[#e8dfd3] p-6 hover:bg-[#faf7f2] transition-colors">
-                    <div className="flex items-start justify-between mb-4">
-                      <div>
-                        <h3 className="font-header font-bold text-[#1a120b]">{order.id}</h3>
-                        <p className="text-[#8a7a6a] text-sm font-body mt-0.5">{new Date(order.createdAt).toLocaleDateString()}</p>
-                        <p className="text-[#6a5a4a] text-sm font-body">{order.customerEmail}</p>
-                      </div>
-                      <div className="flex items-center gap-3">
-                        <span className="px-3 py-1 text-[10px] uppercase tracking-wider font-semibold bg-amber-50 text-amber-700">
-                          {order.status}
-                        </span>
-                        <button
-                          onClick={() => handlePrintOrder(order.id)}
-                          className="p-2 text-[#6a5a4a] hover:text-[#533a00] transition-colors"
-                          title="Print order"
-                        >
-                          <Printer className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-sm text-[#6a5a4a] font-body">
-                        {order.items?.length || 0} items
-                        {order.couponCode && (
-                          <span className="ml-3 text-[#8a6a2a]">
-                            Coupon {order.couponCode} (−D{Number(order.discount).toFixed(2)})
-                          </span>
-                        )}
-                      </span>
-                      <span className="font-header font-bold text-[#533a00]">D{Number(order.total).toFixed(2)}</span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
+            <OrderList orders={orders} loading={loading} admin onStatusChange={updateOrderStatus} />
           </div>
         )}
 

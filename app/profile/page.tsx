@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
+import { OrderList } from "@/components/orders/order-list";
 import { User, Package, MapPin, Heart, ChevronRight, Edit2, Plus, Trash2, Clock, Shield, Mail, Phone, Camera, Bell } from "lucide-react";
 
 type ProfileTab = "details" | "orders" | "addresses" | "wishlist" | "preferences";
@@ -294,36 +295,12 @@ export default function ProfilePage() {
         );
 
       case "orders":
-        if (loadingData) {
-          return <p className="text-sm text-[#6a5a4a]">Loading orders...</p>;
-        }
-        if (!orders.length) {
-          return <p className="text-sm text-[#6a5a4a]">No orders yet.</p>;
-        }
         return (
-          <div className="space-y-6">
-            {orders.map((order: any) => (
-              <div key={order.id} className="border border-[#e8dfd3] p-6 hover:bg-[#faf7f2] transition-colors cursor-pointer group">
-                <div className="flex items-start justify-between mb-4">
-                  <div>
-                    <h3 className="font-header font-bold text-[#1a120b]">{order.id}</h3>
-                    <p className="text-[#8a7a6a] text-sm font-body mt-0.5">{new Date(order.createdAt).toLocaleDateString()}</p>
-                  </div>
-                  <span className={`px-3 py-1 text-[10px] uppercase tracking-wider font-semibold ${
-                    order.status === "DELIVERED" ? "bg-green-50 text-green-700" : order.status === "SHIPPED" ? "bg-blue-50 text-blue-700" : "bg-amber-50 text-amber-700"
-                  }`}>{order.status}</span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-4 text-sm text-[#6a5a4a] font-body">
-                    <span>{order.items?.length || 0} items</span>
-                  </div>
-                  <div className="flex items-center gap-4">
-                    <span className="font-header font-bold text-[#533a00]">D{Number(order.total).toFixed(2)}</span>
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
+          <OrderList
+            orders={orders}
+            loading={loadingData}
+            emptyText="You haven't placed any orders yet."
+          />
         );
 
       case "addresses":

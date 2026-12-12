@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import type { Prisma } from "@/app/generated/prisma/client";
 import { calculateTotals } from "@/lib/pricing";
 import { PAYMENT_METHODS } from "@/lib/payment-methods";
 
@@ -24,13 +25,17 @@ export interface Receipt {
 /** Short, readable order number, e.g. "MH-8K2Q9XZA". */
 export const orderNumber = (id: string) => `MH-${id.slice(-8).toUpperCase()}`;
 
-export async function getReceipt(orderId: string): Promise<Receipt | null> {
-  const order = await prisma.order.findUnique({
-    where: { id: orderId },
-    include: { items: { orderBy: { createdAt: "asc" } } },
-  });
-  if (!order) return null;
+/** Include this in an order query to get everything toReceipt needs. */
+export const receiptInclude = { items: { orderBy: { createdAt: "asc" } } } satisfies Prisma.OrderInclude;
+type OrderWithItems = Prisma.OrderGetPayload<{ include: typeof receiptInclude }>;
 
+export async function getReceipt(orderId: string): Promise<Receipt | null> {
+  const order = await prisma.order.findUnique({ where: { id: orderId }, include: receiptInclude });
+  return order ? toReceipt(order) : null;
+}
+
+/** Turn an order (with items) into the shape every order view uses. */
+export function toReceipt(order: OrderWithItems): Receipt {
   const items = order.items.map((i) => {
     const unitPrice = Number(i.price);
     return { name: i.name, image: i.image, quantity: i.quantity, unitPrice, lineTotal: unitPrice * i.quantity };
