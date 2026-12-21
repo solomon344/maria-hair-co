@@ -3,6 +3,7 @@ import { auth } from "@/lib/auth";
 import { isAdminEmail } from "@/lib/admin";
 import { prisma } from "@/lib/prisma";
 import { receiptInclude, toReceipt } from "@/lib/receipt";
+import { sendOrderStatusEmail, type StatusEmailResult } from "@/lib/order-emails";
 
 const STATUSES = ["PENDING_PAYMENT", "PAID", "SHIPPED", "DELIVERED", "CANCELED"] as const;
 type Status = (typeof STATUSES)[number];
@@ -63,7 +64,14 @@ export async function PATCH(request: Request) {
       include: receiptInclude,
     });
 
-    return NextResponse.json({ order: toReceipt(order) });
+    // Let the customer know when their order ships or arrives (only on an
+    // actual change, so re-selecting the same status doesn't email twice).
+    let email: StatusEmailResult | null = null;
+    if ((status === "SHIPPED" || status === "DELIVERED") && current.status !== status) {
+      email = await sendOrderStatusEmail(id, status);
+    }
+
+    return NextResponse.json({ order: toReceipt(order), email });
   } catch (error) {
     console.error("Update order error:", error);
     return NextResponse.json({ error: "Something went wrong" }, { status: 500 });

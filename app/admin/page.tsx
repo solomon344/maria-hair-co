@@ -170,6 +170,11 @@ export default function AdminPage() {
       return;
     }
     setOrders((prev) => prev.map((o) => (o.id === id ? data.order : o)));
+    if (data.email === "failed") {
+      alert("Status updated, but the email to the customer couldn't be sent. Check the SMTP settings or contact them directly.");
+    } else if (data.email === "not-configured") {
+      alert("Status updated. No email was sent because email (SMTP) isn't set up.");
+    }
   };
 
   const handleSendEmail = async (e: React.FormEvent) => {

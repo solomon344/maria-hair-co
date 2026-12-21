@@ -20,6 +20,12 @@ export default function ProfilePage() {
   const router = useRouter();
   const { data: session, status, update } = useSession();
   const [activeTab, setActiveTab] = useState<ProfileTab>("details");
+
+  // Deep links such as /profile?tab=orders (used in order emails).
+  useEffect(() => {
+    const tab = new URLSearchParams(window.location.search).get("tab");
+    if (tab && tabs.some((t) => t.key === tab)) setActiveTab(tab as ProfileTab);
+  }, []);
   const [isEditing, setIsEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [editingAddress, setEditingAddress] = useState<number | null>(null);

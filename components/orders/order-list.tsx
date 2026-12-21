@@ -118,6 +118,8 @@ export function OrderList({ orders, loading, admin = false, onStatusChange, empt
   const changeStatus = async (id: string, next: OrderStatus) => {
     if (!onStatusChange) return;
     if (next === "CANCELED" && !confirm("Cancel this order? The customer won't be notified automatically.")) return;
+    if ((next === "SHIPPED" || next === "DELIVERED") &&
+      !confirm(`Mark as ${STATUS[next].label.toLowerCase()}? The customer will get an email (unless they've turned off order updates).`)) return;
     setUpdating(id);
     try {
       await onStatusChange(id, next);

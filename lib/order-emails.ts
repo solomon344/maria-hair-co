@@ -2,6 +2,8 @@ import { siteConfig } from "@/config/site";
 import { smtpServer, systemFrom } from "@/lib/mail";
 import { getReceipt } from "@/lib/receipt";
 import { receiptEmail } from "@/lib/emails/receipt";
+import { orderStatusEmail, type StatusEmailKind } from "@/lib/emails/order-status";
+import { prisma } from "@/lib/prisma";
 // @ts-ignore
 import nodemailer from "nodemailer";
 
@@ -40,5 +42,41 @@ export async function sendOrderEmails(orderId: string) {
     }
   } catch (error) {
     console.error(`Order emails for ${orderId} failed:`, (error as Error).message);
+  }
+}
+
+export type StatusEmailResult = "sent" | "opted-out" | "not-configured" | "failed";
+
+/**
+ * Tells the customer their order was shipped or delivered. Skipped when the
+ * customer has turned off "Order updates" in their profile (guest orders,
+ * with no account, always get it). Never throws.
+ */
+export async function sendOrderStatusEmail(orderId: string, kind: StatusEmailKind): Promise<StatusEmailResult> {
+  if (!smtpServer || !systemFrom) {
+    console.warn("Order status email skipped: SMTP is not configured");
+    return "not-configured";
+  }
+  try {
+    const order = await prisma.order.findUnique({
+      where: { id: orderId },
+      select: { user: { select: { notifyOrderUpdates: true } } },
+    });
+    if (order?.user && order.user.notifyOrderUpdates === false) return "opted-out";
+
+    const receipt = await getReceipt(orderId);
+    if (!receipt?.customer.email) return "failed";
+
+    const transporter = nodemailer.createTransport(smtpServer);
+    await transporter.sendMail({
+      from: `"${siteConfig.name}" <${systemFrom}>`,
+      replyTo: systemFrom,
+      to: receipt.customer.email,
+      ...orderStatusEmail(receipt, kind),
+    });
+    return "sent";
+  } catch (error) {
+    console.error(`${kind} email for ${orderId} failed:`, (error as Error).message);
+    return "failed";
   }
 }

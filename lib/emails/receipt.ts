@@ -6,7 +6,7 @@ import { c, emailBaseUrl, emailButton, emailLayout, emailUrl, escapeHtml } from 
 const sans = "font-family:Arial,Helvetica,sans-serif;";
 const serif = "font-family:Georgia,'Times New Roman',serif;";
 
-function itemRow(i: Receipt["items"][number]) {
+export function itemRow(i: Receipt["items"][number]) {
   return `<tr>
   <td width="64" valign="top" style="padding:14px 0;border-bottom:1px solid ${c.line};">
     ${
