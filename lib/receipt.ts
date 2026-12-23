@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@/app/generated/prisma/client";
-import { calculateTotals } from "@/lib/pricing";
+import { round2 } from "@/lib/pricing";
+import { mapsUrl } from "@/lib/delivery-shared";
 import { PAYMENT_METHODS } from "@/lib/payment-methods";
 
 /** Everything a receipt shows, in one shape for the email, the print-out and the return page. */
@@ -11,13 +12,24 @@ export interface Receipt {
   placedAt: string;
   paidAt: string | null;
   customer: { name: string; email: string; phone: string | null };
-  delivery: { lines: string[]; landmark: string | null };
+  delivery: {
+    method: "delivery" | "pickup";
+    /** Delivery address lines, or the shop's pickup address for pickup orders. */
+    lines: string[];
+    landmark: string | null;
+    zone: string | null;
+    /** Google Maps link to the customer's pin, if they dropped one. */
+    mapUrl: string | null;
+  };
+  /** e.g. "Delivery (Kanifing)", "Pickup", "Shipping" on older orders. */
+  shippingLabel: string;
   paymentMethod: string | null;
   items: { name: string; image: string | null; quantity: number; unitPrice: number; lineTotal: number }[];
   couponCode: string | null;
   subtotal: number;
   discount: number;
   shipping: number;
+  /** Only on orders from before tax was removed; 0 otherwise. */
   tax: number;
   total: number;
 }
@@ -42,14 +54,27 @@ export function toReceipt(order: OrderWithItems): Receipt {
   });
   const subtotal = items.reduce((s, i) => s + i.lineTotal, 0);
   const discount = Number(order.discount ?? 0);
-  // Same calculation the order API used to charge the customer.
-  const { shipping, tax } = calculateTotals(subtotal, discount);
+  const discounted = subtotal - discount;
+  const total = Number(order.total);
 
-  const a = (order.address ?? {}) as Record<string, string | null | undefined>;
+  const a = (order.address ?? {}) as Record<string, string | boolean | null | undefined>;
+  const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+  const isPickup = order.deliveryMethod === "PICKUP" || a.pickup === true;
+
+  // New orders store the fee charged. Older ones used a flat rule (free from
+  // D50, else D5.99) plus 8% tax, so rebuild those from the stored total.
+  const shipping =
+    order.shipping != null ? Number(order.shipping) : subtotal === 0 || discounted >= 50 ? 0 : 5.99;
+  const tax = Math.max(0, round2(total - discounted - shipping));
+
   // Older orders stored city/state/zip; newer ones town/region/landmark.
-  const lines = [a.address, a.apartment, [a.town ?? a.city, a.region ?? a.state, a.zip].filter(Boolean).join(", ")]
-    .map((l) => (l ?? "").trim())
-    .filter(Boolean);
+  const lines = isPickup
+    ? [str(a.pickupAddress)].filter(Boolean)
+    : [str(a.address), str(a.apartment), [str(a.town) || str(a.city), str(a.region) || str(a.state), str(a.zip)].filter(Boolean).join(", ")]
+        .filter(Boolean);
+
+  const zone = str(a.zone) || null;
+  const shippingLabel = isPickup ? "Pickup" : zone ? `Delivery (${zone})` : order.shipping != null ? "Delivery" : "Shipping";
 
   const paid = order.status !== "PENDING_PAYMENT" && order.status !== "CANCELED";
 
@@ -60,7 +85,14 @@ export function toReceipt(order: OrderWithItems): Receipt {
     placedAt: order.createdAt.toISOString(),
     paidAt: paid ? order.updatedAt.toISOString() : null,
     customer: { name: order.customerName, email: order.customerEmail, phone: order.customerPhone },
-    delivery: { lines, landmark: a.landmark?.trim() || null },
+    delivery: {
+      method: isPickup ? "pickup" : "delivery",
+      lines,
+      landmark: str(a.landmark) || null,
+      zone,
+      mapUrl: order.latitude != null && order.longitude != null ? mapsUrl(order.latitude, order.longitude) : null,
+    },
+    shippingLabel,
     paymentMethod: PAYMENT_METHODS.find((m) => m.id === a.paymentMethod)?.label ?? null,
     items,
     couponCode: order.couponCode,
@@ -68,7 +100,7 @@ export function toReceipt(order: OrderWithItems): Receipt {
     discount,
     shipping,
     tax,
-    total: Number(order.total),
+    total,
   };
 }
 

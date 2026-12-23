@@ -3,9 +3,14 @@ import NextLink from "next/link";
 import { InfoPage } from "@/components/info-page";
 import { JsonLd } from "@/components/json-ld";
 import { siteConfig } from "@/config/site";
-import { FREE_SHIPPING_THRESHOLD, SHIPPING_FEE, TAX_RATE, formatPrice } from "@/lib/pricing";
+import { formatPrice } from "@/lib/pricing";
+import { getDeliveryOptions } from "@/lib/delivery";
+import type { DeliveryOptions } from "@/lib/delivery-shared";
 
 const CONTACT_EMAIL = "info@mariahairco.com";
+
+// Rebuilt when delivery settings change; hourly as a safety net.
+export const revalidate = 3600;
 
 export const metadata: Metadata = {
   title: "FAQ",
@@ -21,7 +26,35 @@ interface Faq {
   a?: React.ReactNode;
 }
 
-const groups: { title: string; items: Faq[] }[] = [
+// Delivery answers come from the admin's Delivery settings; the page is rebuilt when they change.
+function deliveryFaqs(d: DeliveryOptions | null): Faq[] {
+  const zones = d?.zones ?? [];
+  const pickup = d?.pickup;
+  const pickupLine = pickup?.enabled
+    ? ` You can also collect your order for free from ${pickup.address}${pickup.hours ? ` (${pickup.hours})` : ""}.`
+    : "";
+
+  const where = zones.length
+    ? `We deliver to these areas: ${zones.map((z) => z.name).join(", ")}. Choose your town at checkout and add a landmark, or drop a pin on the map, so we can find you.${pickupLine}`
+    : `Please email ${CONTACT_EMAIL} to arrange delivery.${pickupLine}`;
+
+  const fees = zones.length
+    ? `Delivery is a flat fee for your area: ${zones
+        .map((z) => `${z.name} ${z.fee === 0 ? "free" : formatPrice(z.fee)}${z.freeOver != null && z.fee > 0 ? ` (free over ${formatPrice(z.freeOver)})` : ""}`)
+        .join("; ")}.${pickup?.enabled ? " Pickup is free." : ""} There's no tax, and you see the full total before you pay.`
+    : `The delivery fee is shown at checkout before you pay. There's no tax.${pickup?.enabled ? " Pickup is free." : ""}`;
+
+  const times = zones.filter((z) => z.eta);
+  return [
+    { q: "Where do you deliver?", text: where },
+    { q: "How much is delivery?", text: fees },
+    ...(times.length
+      ? [{ q: "How long does delivery take?", text: `Usually: ${times.map((z) => `${z.name}, ${z.eta!.charAt(0).toLowerCase()}${z.eta!.slice(1)}`).join("; ")}. We'll call you on the number you gave if the driver needs directions.` }]
+      : []),
+  ];
+}
+
+const buildGroups = (delivery: DeliveryOptions | null): { title: string; items: Faq[] }[] => [
   {
     title: "Ordering",
     items: [
@@ -35,7 +68,7 @@ const groups: { title: string; items: Faq[] }[] = [
       },
       {
         q: "How do I use a coupon code?",
-        text: "Enter the code in the Coupon box in the order summary at checkout and press Apply. The discount comes off your items before shipping and tax. Some codes have a minimum spend, an end date or a limit of one use per customer.",
+        text: "Enter the code in the Coupon box in the order summary at checkout and press Apply. The discount comes off your items; the delivery fee is then added. Some codes have a minimum spend, an end date or a limit of one use per customer.",
       },
     ],
   },
@@ -63,14 +96,7 @@ const groups: { title: string; items: Faq[] }[] = [
   {
     title: "Delivery",
     items: [
-      {
-        q: "Where do you deliver?",
-        text: "We deliver across The Gambia: Banjul, Kanifing, West Coast, North Bank, Lower River, Central River and Upper River regions. Add a landmark at checkout to help us find you.",
-      },
-      {
-        q: "How much is shipping?",
-        text: `Shipping is free on orders of ${formatPrice(FREE_SHIPPING_THRESHOLD)} or more after any discount. Below that it's ${formatPrice(SHIPPING_FEE)}. Tax of ${Math.round(TAX_RATE * 100)}% is added at checkout, and you see the full total before you pay.`,
-      },
+      ...deliveryFaqs(delivery),
     ],
   },
   {
@@ -101,7 +127,9 @@ const links: Record<string, React.ReactNode> = {
   ),
 };
 
-export default function FaqPage() {
+export default async function FaqPage() {
+  const delivery = await getDeliveryOptions().catch(() => null);
+  const groups = buildGroups(delivery);
   const faqJsonLd = {
     "@context": "https://schema.org",
     "@type": "FAQPage",

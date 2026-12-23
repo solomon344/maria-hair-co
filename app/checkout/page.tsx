@@ -4,16 +4,24 @@ import { useState, useEffect, useRef, Suspense } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
 import Image from "next/image";
-import { ArrowLeft, Check, Lock, Tag } from "lucide-react";
+import dynamic from "next/dynamic";
+import { ArrowLeft, Check, Lock, Tag, Truck, Store, MapPin, ChevronDown } from "lucide-react";
 import { useCart } from "@/context/cart-context";
 import { calculateTotals, formatPrice } from "@/lib/pricing";
+import { findZone, zoneFee, type DeliveryOptions } from "@/lib/delivery-shared";
+import type { Pin } from "@/components/location-picker";
 import {
-  GAMBIA_REGIONS,
   PAYMENT_METHODS,
   validateDeliveryInfo,
   type DeliveryInfo,
   type PaymentMethodId,
 } from "@/lib/payment-methods";
+
+// The map only loads in the browser, and only if the customer opens it.
+const LocationPicker = dynamic(() => import("@/components/location-picker").then((m) => m.LocationPicker), {
+  ssr: false,
+  loading: () => <div className="h-64 border border-[#e8dfd3] bg-[#f5f0eb] animate-pulse" />,
+});
 
 type Step = "contact" | "delivery" | "payment";
 type FieldErrors = Partial<Record<keyof DeliveryInfo, string>>;
@@ -25,7 +33,7 @@ const STEPS: { key: Step; label: string }[] = [
 ];
 
 const CONTACT_FIELDS: (keyof DeliveryInfo)[] = ["firstName", "lastName", "email", "phone"];
-const DELIVERY_FIELDS: (keyof DeliveryInfo)[] = ["address", "town", "region"];
+const DELIVERY_FIELDS: (keyof DeliveryInfo)[] = ["method", "area", "address", "latitude"];
 
 const inputClass = (error?: string) =>
   `w-full border px-4 py-3 font-body text-sm text-[#1a120b] bg-white focus:outline-none transition-colors placeholder:text-[#c4b5a0] ${
@@ -75,11 +83,16 @@ function CheckoutContent() {
     lastName: "",
     email: "",
     phone: "",
+    method: "delivery",
+    zoneId: "",
+    area: "",
     address: "",
-    town: "",
-    region: "",
     landmark: "",
+    latitude: null,
+    longitude: null,
   });
+  const [deliveryOptions, setDeliveryOptions] = useState<DeliveryOptions | null>(null);
+  const [showMap, setShowMap] = useState(false);
   const [availableMethods, setAvailableMethods] = useState<PaymentMethodId[]>(
     PAYMENT_METHODS.map((m) => m.id)
   );
@@ -113,6 +126,19 @@ function CheckoutContent() {
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (Array.isArray(d?.methods) && d.methods.length) setAvailableMethods(d.methods);
+      })
+      .catch(() => {});
+  }, []);
+
+  // Delivery areas and fees set in the admin.
+  useEffect(() => {
+    fetch("/api/delivery/options")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: DeliveryOptions | null) => {
+        if (!d) return;
+        setDeliveryOptions(d);
+        // No delivery areas switched on: pickup is the only choice.
+        if (!d.zones.length && d.pickup.enabled) setInfo((prev) => ({ ...prev, method: "pickup" }));
       })
       .catch(() => {});
   }, []);
@@ -174,9 +200,27 @@ function CheckoutContent() {
     if (coupon && items.length) applyCoupon(coupon.code);
   }, [cartKey]);
 
-  const { shipping, tax, total, discount } = calculateTotals(subtotal, coupon?.discount ?? 0);
+  // Delivery fee for the chosen area (the server works it out again before charging).
+  const couponDiscount = Math.min(coupon?.discount ?? 0, subtotal);
+  const chosen = deliveryOptions ? findZone(deliveryOptions.zones, info.zoneId, info.area) : null;
+  const isPickup = info.method === "pickup";
+  const deliveryFee: number | null = isPickup ? 0 : chosen ? zoneFee(chosen.zone, subtotal - couponDiscount) : null;
+  const { shipping, total, discount } = calculateTotals(subtotal, couponDiscount, deliveryFee ?? 0);
+  const pickup = deliveryOptions?.pickup;
+  const zones = deliveryOptions?.zones ?? [];
+  const noDeliveryOptions = !!deliveryOptions && !zones.length && !pickup?.enabled;
   const selected = PAYMENT_METHODS.find((m) => m.id === method);
   const methods = PAYMENT_METHODS.filter((m) => availableMethods.includes(m.id));
+
+  const setPin = (pin: Pin | null) => {
+    setInfo((prev) => ({ ...prev, latitude: pin?.lat ?? null, longitude: pin?.lng ?? null }));
+    if (errors.latitude) setErrors((prev) => ({ ...prev, latitude: undefined }));
+  };
+
+  const chooseMethod = (method: DeliveryInfo["method"]) => {
+    setInfo((prev) => ({ ...prev, method }));
+    setErrors((prev) => ({ ...prev, method: undefined, area: undefined, address: undefined }));
+  };
 
   const update = (field: keyof DeliveryInfo) => (
     e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>
@@ -205,6 +249,10 @@ function CheckoutContent() {
 
   const goToPayment = () => {
     if (!checkFields(DELIVERY_FIELDS)) return;
+    if (!isPickup && !chosen) {
+      setErrors((prev) => ({ ...prev, area: "Choose your area from the list" }));
+      return;
+    }
     if (!walletTouched) setWalletNumber(info.phone);
     setStep("payment");
   };
@@ -358,44 +406,166 @@ function CheckoutContent() {
             {/* Step: Delivery */}
             {step === "delivery" && (
               <div className="space-y-5">
-                <h2 className="font-header font-bold text-[#1a120b] text-xl">Delivery address</h2>
-                <Field label="Street / compound" error={errors.address}>
-                  <input
-                    autoComplete="street-address"
-                    value={info.address}
-                    onChange={update("address")}
-                    placeholder="e.g. 12 Kairaba Avenue"
-                    className={inputClass(errors.address)}
-                  />
-                </Field>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <Field label="Town / area" error={errors.town}>
-                    <input
-                      autoComplete="address-level2"
-                      value={info.town}
-                      onChange={update("town")}
-                      placeholder="e.g. Serrekunda"
-                      className={inputClass(errors.town)}
+                <h2 className="font-header font-bold text-[#1a120b] text-xl">Delivery</h2>
+
+                {!deliveryOptions && <div className="h-24 border border-[#e8dfd3] bg-[#faf7f2] animate-pulse" />}
+
+                {noDeliveryOptions && (
+                  <div className="p-4 border border-amber-200 bg-amber-50 text-amber-800 font-body text-sm">
+                    We're not taking online orders for delivery or pickup right now. Please email{" "}
+                    <a href="mailto:info@mariahairco.com" className="underline">info@mariahairco.com</a> and we'll help you order.
+                  </div>
+                )}
+
+                {/* Delivery or pickup */}
+                {deliveryOptions && pickup?.enabled && zones.length > 0 && (
+                  <div role="radiogroup" aria-label="Delivery method" className="grid grid-cols-2 gap-3">
+                    {([
+                      { key: "delivery", label: "Delivery", sub: "To your door", icon: Truck },
+                      { key: "pickup", label: "Pickup", sub: "Free · collect from us", icon: Store },
+                    ] as const).map((o) => {
+                      const active = info.method === o.key;
+                      return (
+                        <button
+                          key={o.key}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          onClick={() => chooseMethod(o.key)}
+                          className={`relative flex items-center gap-3 p-4 border text-left transition-all ${
+                            active ? "border-[#533a00] bg-[#faf7f2] ring-1 ring-[#533a00]" : "border-[#e8dfd3] hover:border-[#c4a35a]"
+                          }`}
+                        >
+                          <o.icon className={`w-5 h-5 shrink-0 ${active ? "text-[#533a00]" : "text-[#8a7a6a]"}`} />
+                          <span>
+                            <span className="block font-body text-sm font-semibold text-[#1a120b]">{o.label}</span>
+                            <span className="block font-body text-xs text-[#8a7a6a]">{o.sub}</span>
+                          </span>
+                          {active && (
+                            <span className="absolute top-2 right-2 w-5 h-5 rounded-full bg-[#533a00] grid place-items-center">
+                              <Check className="w-3 h-3 text-white" />
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+                {errors.method && <p className="text-xs text-red-600 font-body">{errors.method}</p>}
+
+                {/* Pickup details */}
+                {deliveryOptions && isPickup && pickup?.enabled && (
+                  <div className="border border-[#e8dfd3] bg-[#faf7f2] p-5 font-body text-sm text-[#3a2a1a] space-y-1">
+                    <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#c4a35a] mb-2">Collect from</p>
+                    <p className="text-[#1a120b] font-semibold whitespace-pre-line">{pickup.address}</p>
+                    {pickup.hours && <p>{pickup.hours}</p>}
+                    {pickup.note && <p className="text-[#8a7a6a]">{pickup.note}</p>}
+                  </div>
+                )}
+
+                {/* Delivery address */}
+                {deliveryOptions && !isPickup && zones.length > 0 && (
+                  <>
+                    <Field label="Area" error={errors.area}>
+                      <select
+                        value={info.zoneId && info.area ? `${info.zoneId}::${info.area}` : ""}
+                        onChange={(e) => {
+                          const [zoneId = "", area = ""] = e.target.value.split("::");
+                          setInfo((prev) => ({ ...prev, zoneId, area }));
+                          setErrors((prev) => ({ ...prev, area: undefined }));
+                        }}
+                        className={inputClass(errors.area)}
+                      >
+                        <option value="">Select your town or area</option>
+                        {zones.map((z) => (
+                          <optgroup key={z.id} label={`${z.name} · ${z.fee === 0 ? "free delivery" : formatPrice(z.fee)}`}>
+                            {z.areas.map((a) => (
+                              <option key={a} value={`${z.id}::${a}`}>{a}</option>
+                            ))}
+                          </optgroup>
+                        ))}
+                      </select>
+                      {chosen && !errors.area && (
+                        <p className="mt-1.5 text-xs text-[#6a5a4a] font-body">
+                          Delivery to {chosen.area}:{" "}
+                          <strong className="text-[#1a120b]">{deliveryFee === 0 ? "Free" : formatPrice(deliveryFee ?? 0)}</strong>
+                          {chosen.zone.eta && <> · {chosen.zone.eta}</>}
+                          {chosen.zone.freeOver != null && deliveryFee !== 0 && (
+                            <> · free on orders over {formatPrice(chosen.zone.freeOver)}</>
+                          )}
+                        </p>
+                      )}
+                      {!chosen && !errors.area && (
+                        <p className="mt-1.5 text-xs text-[#8a7a6a] font-body">
+                          Not listed? Choose the nearest area and add directions below{pickup?.enabled ? ", or pick up from us" : ""}.
+                        </p>
+                      )}
+                    </Field>
+
+                    <Field label="Street, compound or house" error={errors.address}>
+                      <input
+                        autoComplete="street-address"
+                        value={info.address}
+                        onChange={update("address")}
+                        placeholder="e.g. Kairaba Avenue, the yellow compound after the bakery"
+                        className={inputClass(errors.address)}
+                      />
+                    </Field>
+                    <Field label="Landmark or directions" optional>
+                      <textarea
+                        rows={2}
+                        value={info.landmark}
+                        onChange={update("landmark")}
+                        placeholder="e.g. Opposite the mosque, blue gate"
+                        className={inputClass()}
+                      />
+                    </Field>
+
+                    {/* Optional map pin */}
+                    <div className="border border-[#e8dfd3]">
+                      <button
+                        type="button"
+                        onClick={() => setShowMap((v) => !v)}
+                        className="w-full flex items-center justify-between gap-3 p-4 text-left"
+                        aria-expanded={showMap}
+                      >
+                        <span className="flex items-center gap-3">
+                          <MapPin className={`w-5 h-5 ${info.latitude != null ? "text-[#533a00]" : "text-[#8a7a6a]"}`} />
+                          <span>
+                            <span className="block font-body text-sm font-semibold text-[#1a120b]">
+                              {info.latitude != null ? "Location pinned" : "Pin your location on a map"}
+                              <span className="font-normal text-[#c4b5a0]"> (optional)</span>
+                            </span>
+                            <span className="block font-body text-xs text-[#8a7a6a]">Helps our driver find you faster.</span>
+                          </span>
+                        </span>
+                        <ChevronDown className={`w-4 h-4 text-[#8a7a6a] transition-transform ${showMap ? "rotate-180" : ""}`} />
+                      </button>
+                      {showMap && (
+                        <div className="px-4 pb-4">
+                          <LocationPicker
+                            value={info.latitude != null && info.longitude != null ? { lat: info.latitude, lng: info.longitude } : null}
+                            onChange={setPin}
+                          />
+                        </div>
+                      )}
+                      {errors.latitude && <p className="px-4 pb-3 text-xs text-red-600 font-body">{errors.latitude}</p>}
+                    </div>
+                  </>
+                )}
+
+                {deliveryOptions && isPickup && (
+                  <Field label="Note for us" optional>
+                    <textarea
+                      rows={2}
+                      value={info.landmark}
+                      onChange={update("landmark")}
+                      placeholder="e.g. My sister will collect it"
+                      className={inputClass()}
                     />
                   </Field>
-                  <Field label="Region" error={errors.region}>
-                    <select value={info.region} onChange={update("region")} className={inputClass(errors.region)}>
-                      <option value="">Select region</option>
-                      {GAMBIA_REGIONS.map((r) => (
-                        <option key={r} value={r}>{r}</option>
-                      ))}
-                    </select>
-                  </Field>
-                </div>
-                <Field label="Landmark or delivery notes" optional>
-                  <textarea
-                    rows={2}
-                    value={info.landmark}
-                    onChange={update("landmark")}
-                    placeholder="e.g. Opposite the mosque, blue gate"
-                    className={inputClass()}
-                  />
-                </Field>
+                )}
+
                 <div className="flex items-center gap-4">
                   <button
                     onClick={() => setStep("contact")}
@@ -405,7 +575,8 @@ function CheckoutContent() {
                   </button>
                   <button
                     onClick={goToPayment}
-                    className="px-8 py-3.5 bg-[#533a00] text-white text-xs uppercase tracking-wider font-semibold hover:bg-[#3d2b1f] transition-colors"
+                    disabled={!deliveryOptions || noDeliveryOptions}
+                    className="px-8 py-3.5 bg-[#533a00] text-white text-xs uppercase tracking-wider font-semibold hover:bg-[#3d2b1f] transition-colors disabled:opacity-50"
                   >
                     Continue to Payment
                   </button>
@@ -426,9 +597,20 @@ function CheckoutContent() {
                     <button onClick={() => setStep("contact")} className="text-[#8a6a2a] underline underline-offset-2">Edit</button>
                   </div>
                   <div className="flex gap-4 p-4">
-                    <span className="w-20 shrink-0 text-[#8a7a6a]">Deliver to</span>
+                    <span className="w-20 shrink-0 text-[#8a7a6a]">{isPickup ? "Pickup" : "Deliver to"}</span>
                     <span className="flex-1 text-[#1a120b] break-words">
-                      {info.address}, {info.town}, {info.region}
+                      {isPickup ? (
+                        <>
+                          {pickup?.address}
+                          {pickup?.hours && <span className="block text-[#8a7a6a]">{pickup.hours}</span>}
+                        </>
+                      ) : (
+                        <>
+                          {info.address}, {info.area}
+                          {chosen?.zone.eta && <span className="block text-[#8a7a6a]">{chosen.zone.eta}</span>}
+                          {info.latitude != null && <span className="block text-[#8a7a6a]">Map pin added</span>}
+                        </>
+                      )}
                       {info.landmark && <span className="block text-[#8a7a6a]">{info.landmark}</span>}
                     </span>
                     <button onClick={() => setStep("delivery")} className="text-[#8a6a2a] underline underline-offset-2">Edit</button>
@@ -613,15 +795,19 @@ function CheckoutContent() {
                     <span className="font-body text-sm text-[#8a6a2a]">−{formatPrice(discount)}</span>
                   </div>
                 )}
-                <div className="flex items-center justify-between">
-                  <span className="font-body text-sm text-[#6a5a4a]">Shipping</span>
-                  <span className="font-body text-sm text-[#1a120b]">
-                    {shipping === 0 ? <span className="text-green-600 font-semibold">FREE</span> : formatPrice(shipping)}
+                <div className="flex items-center justify-between gap-3">
+                  <span className="font-body text-sm text-[#6a5a4a]">
+                    {isPickup ? "Pickup" : chosen ? `Delivery (${chosen.zone.name})` : "Delivery"}
                   </span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="font-body text-sm text-[#6a5a4a]">Tax (8%)</span>
-                  <span className="font-body text-sm text-[#1a120b]">{formatPrice(tax)}</span>
+                  <span className="font-body text-sm text-[#1a120b] text-right">
+                    {deliveryFee == null ? (
+                      <span className="text-[#8a7a6a] text-xs">Choose your area</span>
+                    ) : shipping === 0 ? (
+                      <span className="text-green-600 font-semibold">FREE</span>
+                    ) : (
+                      formatPrice(shipping)
+                    )}
+                  </span>
                 </div>
                 <div className="border-t border-[#e8dfd3] pt-3 flex items-center justify-between">
                   <span className="font-header font-bold text-[#1a120b]">Total</span>

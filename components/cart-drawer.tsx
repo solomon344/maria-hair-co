@@ -191,7 +191,7 @@ export function CartDrawer() {
                 </span>
               </div>
               <p className="text-[#8a7a6a] text-xs font-body">
-                Shipping & taxes calculated at checkout
+                Delivery fee for your area shown at checkout
               </p>
               <button
                 onClick={handleCheckout}

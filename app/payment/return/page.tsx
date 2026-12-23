@@ -58,8 +58,8 @@ function ReceiptCard({ r }: { r: Receipt }) {
               <dt>Discount{r.couponCode ? ` (${r.couponCode})` : ""}</dt><dd>−{formatPrice(r.discount)}</dd>
             </div>
           )}
-          <div className="flex justify-between"><dt className="text-[#6a5a4a]">Shipping</dt><dd>{r.shipping === 0 ? "Free" : formatPrice(r.shipping)}</dd></div>
-          <div className="flex justify-between"><dt className="text-[#6a5a4a]">Tax (8%)</dt><dd>{formatPrice(r.tax)}</dd></div>
+          <div className="flex justify-between"><dt className="text-[#6a5a4a]">{r.shippingLabel}</dt><dd>{r.shipping === 0 ? "Free" : formatPrice(r.shipping)}</dd></div>
+          {r.tax > 0 && <div className="flex justify-between"><dt className="text-[#6a5a4a]">Tax</dt><dd>{formatPrice(r.tax)}</dd></div>}
           <div className="flex justify-between items-baseline border-t-2 border-[#1a120b] pt-3 mt-1">
             <dt className="font-header font-bold text-[#1a120b]">Total paid</dt>
             <dd className="font-header font-bold text-[#533a00] text-xl">{formatPrice(r.total)}</dd>
@@ -68,8 +68,8 @@ function ReceiptCard({ r }: { r: Receipt }) {
 
         <div className="grid sm:grid-cols-2 gap-6 mt-7 pt-6 border-t border-[#e8dfd3] font-body text-sm text-[#3a2a1a] leading-relaxed">
           <div>
-            <Label>Delivering to</Label>
-            <p className="font-semibold text-[#1a120b]">{r.customer.name}</p>
+            <Label>{r.delivery.method === "pickup" ? "Collect from" : "Delivering to"}</Label>
+            {r.delivery.method !== "pickup" && <p className="font-semibold text-[#1a120b]">{r.customer.name}</p>}
             {r.delivery.lines.map((l) => <p key={l}>{l}</p>)}
             {r.delivery.landmark && <p className="text-[#8a7a6a]">{r.delivery.landmark}</p>}
           </div>

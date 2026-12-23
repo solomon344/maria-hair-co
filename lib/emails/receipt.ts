@@ -93,8 +93,8 @@ export function receiptEmail(r: Receipt, { forAdmin = false } = {}) {
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
       ${totalRow("Subtotal", formatPrice(r.subtotal))}
       ${r.discount > 0 ? totalRow(`Discount${r.couponCode ? ` (${escapeHtml(r.couponCode)})` : ""}`, `&minus;${formatPrice(r.discount)}`, { color: "#8a6a2a" }) : ""}
-      ${totalRow("Shipping", r.shipping === 0 ? "Free" : formatPrice(r.shipping))}
-      ${totalRow("Tax (8%)", formatPrice(r.tax))}
+      ${totalRow(escapeHtml(r.shippingLabel), r.shipping === 0 ? "Free" : formatPrice(r.shipping))}
+      ${r.tax > 0 ? totalRow("Tax", formatPrice(r.tax)) : ""}
       <tr><td colspan="2" style="padding-top:8px;border-bottom:2px solid ${c.ink};font-size:0;line-height:0;">&nbsp;</td></tr>
       ${totalRow(forAdmin ? "Total paid" : "Total paid", formatPrice(r.total), { big: true, color: c.brown })}
     </table>
@@ -107,11 +107,12 @@ export function receiptEmail(r: Receipt, { forAdmin = false } = {}) {
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
       <tr>
         <td valign="top" width="50%" style="padding-right:12px;">
-          <div style="${sans}font-size:11px;font-weight:bold;letter-spacing:2px;text-transform:uppercase;color:${c.gold};padding-bottom:6px;">Delivering to</div>
+          <div style="${sans}font-size:11px;font-weight:bold;letter-spacing:2px;text-transform:uppercase;color:${c.gold};padding-bottom:6px;">${r.delivery.method === "pickup" ? "Collect from" : "Delivering to"}</div>
           <div style="${sans}font-size:13px;line-height:1.6;color:${c.body};">
-            <strong style="color:${c.ink};">${escapeHtml(r.customer.name)}</strong><br>
+            ${r.delivery.method === "pickup" ? "" : `<strong style="color:${c.ink};">${escapeHtml(r.customer.name)}</strong><br>`}
             ${r.delivery.lines.map(escapeHtml).join("<br>")}
             ${r.delivery.landmark ? `<br><span style="color:${c.muted};">${escapeHtml(r.delivery.landmark)}</span>` : ""}
+            ${forAdmin && r.delivery.mapUrl ? `<br><a href="${r.delivery.mapUrl}" style="color:${c.brown};font-weight:bold;">Open pin in Google Maps</a>` : ""}
           </div>
         </td>
         <td valign="top" width="50%" style="padding-left:12px;">
@@ -144,7 +145,7 @@ export function receiptEmail(r: Receipt, { forAdmin = false } = {}) {
   const html = emailLayout({
     title: subject,
     preheader: forAdmin
-      ? `${r.items.length} item(s), ${formatPrice(r.total)}. Deliver to ${r.delivery.lines.join(", ")}.`
+      ? `${r.items.length} item(s), ${formatPrice(r.total)}. ${r.delivery.method === "pickup" ? "Pickup order." : `Deliver to ${r.delivery.lines.join(", ")}.`}`
       : `Payment received: ${formatPrice(r.total)} for order ${r.number}.`,
     eyebrow: forAdmin ? "New order" : "Receipt",
     content,
@@ -163,12 +164,12 @@ export function receiptEmail(r: Receipt, { forAdmin = false } = {}) {
     "",
     `Subtotal: ${formatPrice(r.subtotal)}`,
     ...(r.discount > 0 ? [`Discount${r.couponCode ? ` (${r.couponCode})` : ""}: -${formatPrice(r.discount)}`] : []),
-    `Shipping: ${r.shipping === 0 ? "Free" : formatPrice(r.shipping)}`,
-    `Tax (8%): ${formatPrice(r.tax)}`,
+    `${r.shippingLabel}: ${r.shipping === 0 ? "Free" : formatPrice(r.shipping)}`,
+    ...(r.tax > 0 ? [`Tax: ${formatPrice(r.tax)}`] : []),
     `Total paid: ${formatPrice(r.total)}`,
     "",
-    "Delivering to:",
-    r.customer.name,
+    r.delivery.method === "pickup" ? "Collect from:" : "Delivering to:",
+    ...(r.delivery.method === "pickup" ? [] : [r.customer.name]),
     ...r.delivery.lines,
     ...(r.delivery.landmark ? [r.delivery.landmark] : []),
     "",

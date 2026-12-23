@@ -66,6 +66,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ ord
     .meta p { margin:0; line-height:1.65; }
     .meta strong { color:var(--ink); }
     .muted { color:var(--muted); }
+    a.map { color:var(--brown); font-weight:600; text-decoration:none; word-break:break-all; }
     table.items { width:100%; border-collapse:collapse; margin-top:26px; }
     table.items th { text-align:left; font-size:10px; font-weight:700; letter-spacing:.16em; text-transform:uppercase; color:var(--muted); padding:0 0 10px; border-bottom:1px solid var(--ink); }
     table.items th.num, table.items td.num { text-align:right; white-space:nowrap; }
@@ -119,9 +120,10 @@ export async function GET(_request: Request, { params }: { params: Promise<{ ord
         <p><strong>${esc(r.customer.name)}</strong><br>${esc(r.customer.email)}${r.customer.phone ? `<br>+220 ${esc(r.customer.phone)}` : ""}</p>
       </div>
       <div>
-        <div class="label">Deliver to</div>
+        <div class="label">${r.delivery.method === "pickup" ? "Pickup" : "Deliver to"}</div>
         <p>${r.delivery.lines.length ? r.delivery.lines.map(esc).join("<br>") : '<span class="muted">No address given</span>'}${
-          r.delivery.landmark ? `<br><span class="muted">${esc(r.delivery.landmark)}</span>` : ""
+          (r.delivery.landmark ? `<br><span class="muted">${esc(r.delivery.landmark)}</span>` : "") +
+          (r.delivery.mapUrl ? `<br><a href="${esc(r.delivery.mapUrl)}" class="map">Pin: ${esc(r.delivery.mapUrl.replace(/^https:\/\/www\./, ""))}</a>` : "")
         }</p>
       </div>
       <div>
@@ -155,8 +157,8 @@ export async function GET(_request: Request, { params }: { params: Promise<{ ord
     <div class="totals">
       <div class="row"><span>Subtotal</span><span>${formatPrice(r.subtotal)}</span></div>
       ${r.discount > 0 ? `<div class="row discount"><span>Discount${r.couponCode ? ` (${esc(r.couponCode)})` : ""}</span><span>&minus;${formatPrice(r.discount)}</span></div>` : ""}
-      <div class="row"><span>Shipping</span><span>${r.shipping === 0 ? "Free" : formatPrice(r.shipping)}</span></div>
-      <div class="row"><span>Tax (8%)</span><span>${formatPrice(r.tax)}</span></div>
+      <div class="row"><span>${esc(r.shippingLabel)}</span><span>${r.shipping === 0 ? "Free" : formatPrice(r.shipping)}</span></div>
+      ${r.tax > 0 ? `<div class="row"><span>Tax</span><span>${formatPrice(r.tax)}</span></div>` : ""}
       <div class="row grand serif"><span>${paid ? "Total paid" : "Total due"}</span><strong>${formatPrice(r.total)}</strong></div>
     </div>
 

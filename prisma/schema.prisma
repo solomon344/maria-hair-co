@@ -140,6 +140,12 @@ model Order {
   total         Decimal    @db.Decimal(10, 2)
   discount      Decimal    @default(0) @db.Decimal(10, 2)
   couponCode    String?
+  /// DELIVERY or PICKUP
+  deliveryMethod String    @default("DELIVERY")
+  /// Delivery fee charged. Null on orders placed before per-area fees.
+  shipping      Decimal?   @db.Decimal(10, 2)
+  latitude      Float?
+  longitude     Float?
   status        OrderStatus @default(PENDING_PAYMENT)
   paymentRef    String?
   createdAt     DateTime   @default(now())
@@ -232,4 +238,31 @@ enum OrderStatus {
   SHIPPED
   DELIVERED
   CANCELED
+}
+/// A delivery area with its own flat fee, e.g. "Kanifing" covering Serrekunda, Bakau, Kololi…
+model DeliveryZone {
+  id        String   @id @default(cuid())
+  name      String
+  region    String
+  /// Towns / neighbourhoods customers pick from at checkout.
+  areas     String[]
+  fee       Decimal  @db.Decimal(10, 2)
+  /// Delivery is free when the order (after discount) reaches this amount.
+  freeOver  Decimal? @db.Decimal(10, 2)
+  /// e.g. "Same or next day"
+  eta       String?
+  active    Boolean  @default(true)
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+/// Shop-wide settings (one row, id "default").
+model StoreSettings {
+  id            String   @id @default("default")
+  pickupEnabled Boolean  @default(false)
+  pickupAddress String?
+  pickupHours   String?
+  pickupNote    String?
+  updatedAt     DateTime @updatedAt
 }

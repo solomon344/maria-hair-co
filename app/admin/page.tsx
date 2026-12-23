@@ -4,13 +4,14 @@ import { useState, useEffect, useCallback } from "react";
 import { slugify } from "@/lib/slug";
 import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
-import { ShoppingBag, Users, Mail, ArrowLeft, Send, Box, Plus, Trash2, Check, ChevronDown, Upload, X, Tags, PlusCircle, TicketPercent, Megaphone } from "lucide-react";
+import { ShoppingBag, Users, Mail, ArrowLeft, Send, Box, Plus, Trash2, Check, ChevronDown, Upload, X, Tags, PlusCircle, TicketPercent, Megaphone, Truck } from "lucide-react";
 import { CouponsPanel } from "@/components/admin/coupons-panel";
 import { AnnouncementsPanel } from "@/components/admin/announcements-panel";
+import { DeliveryPanel } from "@/components/admin/delivery-panel";
 import { OrderList, type OrderStatus } from "@/components/orders/order-list";
 import { useEdgeStore } from "@/lib/edgestore";
 
-type AdminTab = "orders" | "users" | "products" | "categories" | "coupons" | "announcements" | "email";
+type AdminTab = "orders" | "users" | "products" | "categories" | "coupons" | "announcements" | "delivery" | "email";
 type EmailTemplate = "hair-tips" | "general" | "new-products";
 
 interface ProductForm {
@@ -508,7 +509,7 @@ We hope this email finds you well!
 We're excited to share some updates with you:
 - New product launches coming soon
 - Exclusive discounts for our loyal customers
-- Free shipping on orders over D50
+- Delivery across The Gambia, or free pickup
 
 Thank you for being part of the Mariéa family!
 
@@ -555,6 +556,7 @@ The Mariéa Hair Co. Team`,
             { key: "categories" as AdminTab, label: "Categories", icon: Tags },
             { key: "coupons" as AdminTab, label: "Coupons", icon: TicketPercent },
             { key: "announcements" as AdminTab, label: "Announcements", icon: Megaphone },
+            { key: "delivery" as AdminTab, label: "Delivery", icon: Truck },
             { key: "email" as AdminTab, label: "Send Email", icon: Mail },
           ].map((tab) => {
             const Icon = tab.icon;
@@ -1244,6 +1246,12 @@ The Mariéa Hair Co. Team`,
         {activeTab === "coupons" && <CouponsPanel />}
 
         {activeTab === "announcements" && <AnnouncementsPanel />}
+        {activeTab === "delivery" && (
+          <div>
+            <h2 className="text-xl font-header font-bold text-[#1a120b] mb-6">Delivery &amp; Pickup</h2>
+            <DeliveryPanel />
+          </div>
+        )}
 
         {activeTab === "email" && (
           <div>

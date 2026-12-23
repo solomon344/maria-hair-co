@@ -33,25 +33,19 @@ export function normalizeGambianNumber(raw: string): string | null {
   return /^(\d{7}|\d{9})$/.test(digits) ? digits : null;
 }
 
-export const GAMBIA_REGIONS = [
-  "Banjul",
-  "Kanifing",
-  "West Coast (Brikama)",
-  "North Bank (Kerewan)",
-  "Lower River (Mansakonko)",
-  "Central River (Janjanbureh / Kuntaur)",
-  "Upper River (Basse)",
-] as const;
-
 export interface DeliveryInfo {
   firstName: string;
   lastName: string;
   email: string;
   phone: string;
+  method: "delivery" | "pickup";
+  zoneId: string;
+  area: string;
   address: string;
-  town: string;
-  region: string;
   landmark: string;
+  /** Optional pin from "Use my location" / the map. */
+  latitude: number | null;
+  longitude: number | null;
 }
 
 /** Field-level problems, shared by the checkout form and the order API. */
@@ -63,10 +57,20 @@ export function validateDeliveryInfo(info: Partial<DeliveryInfo>) {
   if (!str(info.lastName)) errors.lastName = "Enter your last name";
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(str(info.email))) errors.email = "Enter a valid email";
   if (!normalizeGambianNumber(str(info.phone))) errors.phone = "Enter a 7-digit Gambian number";
-  if (!str(info.address)) errors.address = "Enter your street or compound";
-  if (!str(info.town)) errors.town = "Enter your town or area";
-  if (!GAMBIA_REGIONS.includes(str(info.region) as (typeof GAMBIA_REGIONS)[number]))
-    errors.region = "Choose your region";
+
+  if (info.method !== "delivery" && info.method !== "pickup") {
+    errors.method = "Choose delivery or pickup";
+  } else if (info.method === "delivery") {
+    if (!str(info.zoneId) || !str(info.area)) errors.area = "Choose your area";
+    if (!str(info.address)) errors.address = "Enter your street, compound or house description";
+  }
+
+  const { latitude: lat, longitude: lng } = info;
+  if (lat != null || lng != null) {
+    // Roughly The Gambia, with a margin.
+    const inside = typeof lat === "number" && typeof lng === "number" && lat > 12.8 && lat < 14.2 && lng > -17.2 && lng < -13.4;
+    if (!inside) errors.latitude = "That pin is outside The Gambia. Move it or remove it.";
+  }
 
   return errors;
 }

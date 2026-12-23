@@ -5,6 +5,7 @@ import { calculateTotals } from "@/lib/pricing";
 import { modempay } from "@/lib/modempay";
 import { priceCart } from "@/lib/cart-pricing";
 import { checkCoupon, normalizeCouponCode } from "@/lib/coupons";
+import { resolveDelivery } from "@/lib/delivery";
 import {
   PAYMENT_METHODS,
   isPaymentMethodId,
@@ -85,7 +86,7 @@ export async function POST(request: Request) {
     const fieldErrors = validateDeliveryInfo(info);
     if (Object.keys(fieldErrors).length) {
       return NextResponse.json(
-        { error: "Please check your delivery details", fieldErrors },
+        { error: "Please check your details", fieldErrors },
         { status: 400 }
       );
     }
@@ -126,7 +127,16 @@ export async function POST(request: Request) {
       discount = coupon.discount;
     }
 
-    const totals = calculateTotals(subtotal, discount);
+    // Delivery fee for the customer's area (or free pickup), decided here.
+    const delivery = await resolveDelivery(info, subtotal - Math.min(discount, subtotal));
+    if (!delivery.ok) {
+      return NextResponse.json(
+        { error: delivery.error, fieldErrors: { [delivery.field]: delivery.error } },
+        { status: 400 }
+      );
+    }
+
+    const totals = calculateTotals(subtotal, discount, delivery.fee);
     const { total } = totals;
     if (total < 10) {
       return NextResponse.json(
@@ -141,13 +151,22 @@ export async function POST(request: Request) {
         customerName: name,
         customerEmail: email,
         customerPhone: phone,
-        address: {
-          address: info.address!.trim(),
-          town: info.town!.trim(),
-          region: info.region!.trim(),
-          landmark: info.landmark?.trim() || null,
-          paymentMethod: method.id,
-        },
+        address:
+          delivery.method === "pickup"
+            ? { pickup: true, pickupAddress: delivery.pickupAddress, landmark: info.landmark?.trim() || null, paymentMethod: method.id }
+            : {
+                address: info.address!.trim(),
+                town: delivery.area,
+                region: delivery.zone.region,
+                zone: delivery.zone.name,
+                zoneId: delivery.zone.id,
+                landmark: info.landmark?.trim() || null,
+                paymentMethod: method.id,
+              },
+        deliveryMethod: delivery.method === "pickup" ? "PICKUP" : "DELIVERY",
+        shipping: totals.shipping,
+        latitude: delivery.method === "delivery" ? info.latitude ?? null : null,
+        longitude: delivery.method === "delivery" ? info.longitude ?? null : null,
         total,
         discount: totals.discount,
         couponCode,

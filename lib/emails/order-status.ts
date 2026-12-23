@@ -35,9 +35,9 @@ const COPY: Record<StatusEmailKind, {
 };
 
 /** Progress tracker: Confirmed → Shipped → Delivered. */
-function tracker(kind: StatusEmailKind) {
+function tracker(kind: StatusEmailKind, pickup: boolean) {
   const reached = kind === "DELIVERED" ? 3 : 2;
-  const steps = ["Confirmed", "Shipped", "Delivered"];
+  const steps = pickup ? ["Confirmed", "Ready", "Collected"] : ["Confirmed", "Shipped", "Delivered"];
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
   <tr>
     ${steps
@@ -54,8 +54,25 @@ function tracker(kind: StatusEmailKind) {
 }
 
 /** Email sent to the customer when the shop marks an order shipped or delivered. */
+const PICKUP_READY: (typeof COPY)[StatusEmailKind] = {
+  subject: (n) => `Your order ${n} is ready for pickup`,
+  eyebrow: "Ready for pickup",
+  heading: "Your order is ready to collect",
+  intro: (first) => `Hi ${first}, your order is packed and waiting for you. Bring your order number when you come by.`,
+  preheader: (n) => `Order ${n} is ready to collect.`,
+};
+const PICKUP_DONE: (typeof COPY)[StatusEmailKind] = {
+  ...COPY.DELIVERED,
+  subject: (n) => `Thanks for collecting order ${n}`,
+  eyebrow: "Collected",
+  heading: "Thanks for collecting your order",
+  intro: (first) => `Hi ${first}, thanks for picking up your order. We hope you love it. If anything isn't right, just reply to this email.`,
+  preheader: (n) => `Order ${n} has been collected.`,
+};
+
 export function orderStatusEmail(r: Receipt, kind: StatusEmailKind) {
-  const copy = COPY[kind];
+  const pickup = r.delivery.method === "pickup";
+  const copy = pickup ? (kind === "SHIPPED" ? PICKUP_READY : PICKUP_DONE) : COPY[kind];
   const firstName = escapeHtml(r.customer.name.split(/\s+/)[0] || r.customer.name);
   const subject = copy.subject(r.number);
 
@@ -67,7 +84,7 @@ export function orderStatusEmail(r: Receipt, kind: StatusEmailKind) {
   <td align="center" style="padding:12px 48px 0;${sans}font-size:14px;line-height:1.6;color:${c.body};">${copy.intro(firstName)}</td>
 </tr>
 <tr>
-  <td style="padding:26px 40px 0;">${tracker(kind)}</td>
+  <td style="padding:26px 40px 0;">${tracker(kind, pickup)}</td>
 </tr>
 
 <tr>
@@ -96,9 +113,9 @@ export function orderStatusEmail(r: Receipt, kind: StatusEmailKind) {
 
 <tr>
   <td style="padding:22px 40px 0;">
-    <div style="${sans}font-size:11px;font-weight:bold;letter-spacing:2px;text-transform:uppercase;color:${c.gold};padding-bottom:6px;">${kind === "DELIVERED" ? "Delivered to" : "Delivering to"}</div>
+    <div style="${sans}font-size:11px;font-weight:bold;letter-spacing:2px;text-transform:uppercase;color:${c.gold};padding-bottom:6px;">${pickup ? "Collect from" : kind === "DELIVERED" ? "Delivered to" : "Delivering to"}</div>
     <div style="${sans}font-size:13px;line-height:1.6;color:${c.body};">
-      <strong style="color:${c.ink};">${escapeHtml(r.customer.name)}</strong><br>
+      ${pickup ? "" : `<strong style="color:${c.ink};">${escapeHtml(r.customer.name)}</strong><br>`}
       ${r.delivery.lines.map(escapeHtml).join("<br>")}
       ${r.delivery.landmark ? `<br><span style="color:${c.muted};">${escapeHtml(r.delivery.landmark)}</span>` : ""}
     </div>
@@ -132,8 +149,8 @@ export function orderStatusEmail(r: Receipt, kind: StatusEmailKind) {
     `Order: ${r.number}`,
     ...r.items.map((i) => `${i.quantity} x ${i.name}`),
     "",
-    kind === "DELIVERED" ? "Delivered to:" : "Delivering to:",
-    r.customer.name,
+    pickup ? "Collect from:" : kind === "DELIVERED" ? "Delivered to:" : "Delivering to:",
+    ...(pickup ? [] : [r.customer.name]),
     ...r.delivery.lines,
     ...(r.delivery.landmark ? [r.delivery.landmark] : []),
     "",

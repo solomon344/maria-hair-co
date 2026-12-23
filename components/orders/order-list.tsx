@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { ChevronDown, Printer, Search, X, Package } from "lucide-react";
+import { ChevronDown, Printer, Search, X, Package, MapPin, Store } from "lucide-react";
 import { formatPrice } from "@/lib/pricing";
 import type { Receipt } from "@/lib/receipt";
 
@@ -77,6 +77,8 @@ export function OrderList({ orders, loading, admin = false, onStatusChange, empt
         o.number,
         o.id,
         o.couponCode,
+        o.delivery.zone,
+        o.delivery.method === "pickup" ? "pickup" : "delivery",
         o.paymentMethod,
         ...o.items.map((i) => i.name),
         ...(admin ? [o.customer.name, o.customer.email, o.customer.phone, ...o.delivery.lines] : []),
@@ -239,8 +241,17 @@ export function OrderList({ orders, loading, admin = false, onStatusChange, empt
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="font-body font-bold text-sm text-[#1a120b] tracking-wide">{o.number}</span>
                       <span className={`px-2 py-0.5 text-[10px] uppercase tracking-wider font-bold ${STATUS[o.status as OrderStatus]?.badge ?? "bg-[#f5f0eb] text-[#6a5a4a]"}`}>
-                        {statusLabel(o.status)}
+                        {o.delivery.method === "pickup" && o.status === "SHIPPED"
+                          ? "Ready for pickup"
+                          : o.delivery.method === "pickup" && o.status === "DELIVERED"
+                            ? "Collected"
+                            : statusLabel(o.status)}
                       </span>
+                      {o.delivery.method === "pickup" && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] uppercase tracking-wider font-bold bg-[#f5f0eb] text-[#533a00]">
+                          <Store className="w-3 h-3" /> Pickup
+                        </span>
+                      )}
                     </div>
                     <p className="font-body text-xs text-[#8a7a6a] mt-1 truncate">
                       {fmtDate(o.placedAt)}
@@ -287,8 +298,8 @@ export function OrderList({ orders, loading, admin = false, onStatusChange, empt
                               <dt>Discount{o.couponCode ? ` (${o.couponCode})` : ""}</dt><dd>−{formatPrice(o.discount)}</dd>
                             </div>
                           )}
-                          <div className="flex justify-between"><dt className="text-[#6a5a4a]">Shipping</dt><dd>{o.shipping === 0 ? "Free" : formatPrice(o.shipping)}</dd></div>
-                          <div className="flex justify-between"><dt className="text-[#6a5a4a]">Tax</dt><dd>{formatPrice(o.tax)}</dd></div>
+                          <div className="flex justify-between"><dt className="text-[#6a5a4a]">{o.shippingLabel}</dt><dd>{o.shipping === 0 ? "Free" : formatPrice(o.shipping)}</dd></div>
+                          {o.tax > 0 && <div className="flex justify-between"><dt className="text-[#6a5a4a]">Tax</dt><dd>{formatPrice(o.tax)}</dd></div>}
                           <div className="flex justify-between border-t border-[#1a120b] pt-2 font-semibold">
                             <dt className="text-[#1a120b]">Total</dt><dd className="text-[#533a00]">{formatPrice(o.total)}</dd>
                           </div>
@@ -305,10 +316,17 @@ export function OrderList({ orders, loading, admin = false, onStatusChange, empt
                           </div>
                         )}
                         <div>
-                          <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#c4a35a] mb-2">Delivery</p>
-                          {!admin && <p className="font-semibold text-[#1a120b]">{o.customer.name}</p>}
+                          <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#c4a35a] mb-2">
+                            {o.delivery.method === "pickup" ? "Pickup from" : o.delivery.zone ? `Delivery · ${o.delivery.zone}` : "Delivery"}
+                          </p>
+                          {!admin && o.delivery.method !== "pickup" && <p className="font-semibold text-[#1a120b]">{o.customer.name}</p>}
                           {o.delivery.lines.length ? o.delivery.lines.map((l) => <p key={l}>{l}</p>) : <p className="text-[#8a7a6a]">No address</p>}
                           {o.delivery.landmark && <p className="text-[#8a7a6a] mt-1">{o.delivery.landmark}</p>}
+                          {admin && o.delivery.mapUrl && (
+                            <a href={o.delivery.mapUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 mt-2 text-[#533a00] font-semibold hover:underline">
+                              <MapPin className="w-3.5 h-3.5" /> Open pin in Google Maps
+                            </a>
+                          )}
                         </div>
                         <div>
                           <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#c4a35a] mb-2">Details</p>
@@ -330,7 +348,15 @@ export function OrderList({ orders, loading, admin = false, onStatusChange, empt
                                 o.status === "PENDING_PAYMENT"
                                   ? s === "PENDING_PAYMENT" || s === "CANCELED"
                                   : s !== "PENDING_PAYMENT"
-                              ).map((s) => <option key={s} value={s}>{STATUS[s].label}</option>)}
+                              ).map((s) => (
+                                <option key={s} value={s}>
+                                  {o.delivery.method === "pickup" && s === "SHIPPED"
+                                    ? "Ready for pickup"
+                                    : o.delivery.method === "pickup" && s === "DELIVERED"
+                                      ? "Collected"
+                                      : STATUS[s].label}
+                                </option>
+                              ))}
                             </select>
                             <button
                               onClick={() => window.open(`/api/admin/orders/${o.id}/print`, "_blank")}

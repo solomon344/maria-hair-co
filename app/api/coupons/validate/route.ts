@@ -1,11 +1,10 @@
 import { NextResponse } from "next/server";
 import { priceCart } from "@/lib/cart-pricing";
 import { checkCoupon } from "@/lib/coupons";
-import { calculateTotals } from "@/lib/pricing";
 
 /**
  * Checkout's "Apply" button. Prices the cart from the database and returns the
- * discount and new totals. The order API checks the code again before charging.
+ * discount (checkout adds the delivery fee itself). The order API checks the code again before charging.
  */
 export async function POST(request: Request) {
   try {
@@ -22,7 +21,8 @@ export async function POST(request: Request) {
       code: coupon.code,
       label: coupon.label,
       description: coupon.description,
-      ...calculateTotals(cart.subtotal, coupon.discount),
+      subtotal: cart.subtotal,
+      discount: coupon.discount,
     });
   } catch (error) {
     console.error("Coupon check error:", error);
